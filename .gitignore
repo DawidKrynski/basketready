@@ -1,0 +1,8 @@
+external/
+node_modules/
+web/dist/
+__pycache__/
+*.pyc
+.env
+webgateway/durable/
+.pytest_cache/

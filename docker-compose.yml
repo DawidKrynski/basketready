@@ -1,0 +1,28 @@
+services:
+  sco:
+    image: containers.intersystems.com/intersystems/supplychainorchestrator-community:2026.1-1.7.3
+    hostname: sco
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${BR_BIND:-127.0.0.1}:1972:1972"
+    volumes:
+      - ./:/home/irisowner/basketready:ro
+    command: ["--after", "/home/irisowner/basketready/scripts/iris-init.sh"]
+
+  webgateway:
+    image: containers.intersystems.com/intersystems/webgateway:2026.1
+    init: true
+    hostname: webgateway
+    depends_on:
+      - sco
+    ports:
+      - "${BR_BIND:-127.0.0.1}:52773:80"
+    environment:
+      - ISC_DATA_DIRECTORY=/webgateway-shared/durable
+      - ISC_CSP_CONF_FILE=/webgateway-shared/CSP.conf
+      - ISC_CSP_INI_FILE=/webgateway-shared/CSP.ini
+    volumes:
+      - type: bind
+        source: ./webgateway
+        target: /webgateway-shared
