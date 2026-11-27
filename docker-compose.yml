@@ -8,6 +8,9 @@ services:
       - "${BR_BIND:-127.0.0.1}:1972:1972"
     volumes:
       - ./:/home/irisowner/basketready:ro
+    environment:
+      BR_SCO_USERNAME: ${BR_SCO_USERNAME:-SuperUser}
+      BR_SCO_PASSWORD: ${BR_SCO_PASSWORD:-SYS}
     command: ["--after", "/home/irisowner/basketready/scripts/iris-init.sh"]
 
   webgateway:

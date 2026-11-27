@@ -1,0 +1,34 @@
+<Export generator="BasketReady">
+<pivot xmlns="http://www.intersystems.com/deepsee/library" name="SupplierOnTime" folderName="BasketReady" title="Supplier delivery lines on time (%)" cubeName="BRSupplierDelivery" shared="true" public="true">
+<rowLevel spec="[supplier].[H1].[name].Members" key="" value="" text="" headEnabled="false" filterEnabled="false" orderEnabled="false" orderDirection="BDESC" aggEnabled="false" drillLevel="0" advanced="false" enabled="true" />
+<columnLevel spec="[Measures].[onTimePct]" key="" value="" text="" headEnabled="false" filterEnabled="false" orderEnabled="false" orderDirection="BDESC" aggEnabled="false" drillLevel="0" advanced="false" enabled="true" />
+</pivot>
+<pivot xmlns="http://www.intersystems.com/deepsee/library" name="ExpiringInventory" folderName="BasketReady" title="On-hand quantity expiring within 21 days (%)" cubeName="BRInventory" shared="true" public="true">
+<rowLevel spec="" key="" value="" text="" headEnabled="false" filterEnabled="false" orderEnabled="false" orderDirection="BDESC" aggEnabled="false" drillLevel="0" advanced="false" enabled="true" />
+<columnLevel spec="[Measures].[expiringPct]" key="" value="" text="" headEnabled="false" filterEnabled="false" orderEnabled="false" orderDirection="BDESC" aggEnabled="false" drillLevel="0" advanced="false" enabled="true" />
+</pivot>
+<pivot xmlns="http://www.intersystems.com/deepsee/library" name="LateSalesOrders" folderName="BasketReady" title="Late sales orders" cubeName="BRSalesOrders" shared="true" public="true">
+<rowLevel spec="[timeliness].[H1].[status].&amp;[Late]" key="" value="" text="" headEnabled="false" filterEnabled="false" orderEnabled="false" orderDirection="BDESC" aggEnabled="false" drillLevel="0" advanced="false" enabled="true" />
+<columnLevel spec="[Measures].[%COUNT]" key="" value="" text="" headEnabled="false" filterEnabled="false" orderEnabled="false" orderDirection="BDESC" aggEnabled="false" drillLevel="0" advanced="false" enabled="true" />
+</pivot>
+<pivot xmlns="http://www.intersystems.com/deepsee/library" name="RevenueByProduct" folderName="BasketReady" title="Booked revenue by product" cubeName="SalesOrderLineCube" shared="true" public="true">
+<rowLevel spec="[productFamily].[H1].[productName].Members" key="" value="" text="" headEnabled="false" filterEnabled="false" orderEnabled="false" orderDirection="BDESC" aggEnabled="false" drillLevel="0" advanced="false" enabled="true" />
+<columnLevel spec="[Measures].[lineValue]" key="" value="" text="" headEnabled="false" filterEnabled="false" orderEnabled="false" orderDirection="BDESC" aggEnabled="false" drillLevel="0" advanced="false" enabled="true" />
+</pivot>
+<pivot xmlns="http://www.intersystems.com/deepsee/library" name="Humidity" folderName="BasketReady" title="Daily peak humidity (%)" cubeName="BRHumidityDay" shared="true" public="true">
+<rowLevel spec="[day].[H1].[date].Members" key="" value="" text="" headEnabled="false" filterEnabled="false" orderEnabled="false" orderDirection="BDESC" aggEnabled="false" drillLevel="0" advanced="false" enabled="true" />
+<columnLevel spec="[Measures].[peak]" key="" value="" text="" headEnabled="false" filterEnabled="false" orderEnabled="false" orderDirection="BDESC" aggEnabled="false" drillLevel="0" advanced="false" enabled="true" />
+</pivot>
+<pivot xmlns="http://www.intersystems.com/deepsee/library" name="CurrentHumidity" folderName="BasketReady" title="Latest warehouse humidity (%)" cubeName="BRWeather" shared="true" public="true">
+<rowLevel spec="[current].[H1].[status].&amp;[Current]" key="" value="" text="" headEnabled="false" filterEnabled="false" orderEnabled="false" orderDirection="BDESC" aggEnabled="false" drillLevel="0" advanced="false" enabled="true" />
+<columnLevel spec="[Measures].[humidity]" key="" value="" text="" headEnabled="false" filterEnabled="false" orderEnabled="false" orderDirection="BDESC" aggEnabled="false" drillLevel="0" advanced="false" enabled="true" />
+</pivot>
+<dashboard xmlns="http://www.intersystems.com/deepsee/library" name="Warehouse" folderName="BasketReady" title="BasketReady Warehouse - business snapshot 2026-12-11" shared="true" public="true" snapTo="true" snapGrid="true" gridRows="15" gridCols="12" canResize="true" canModify="true" showTitleBar="true">
+<widget name="Widget1" type="pivot" subtype="barChart" title="Supplier delivery lines on time (%)" dataSource="BasketReady/SupplierOnTime.pivot" width="500" height="300" homeRowL="0" homeColL="0" colSpanL="6" rowSpanL="5" showToolbar="true" />
+<widget name="Widget2" type="pivot" subtype="barChart" title="On-hand quantity expiring within 21 days (%)" dataSource="BasketReady/ExpiringInventory.pivot" width="500" height="300" homeRowL="0" homeColL="6" colSpanL="6" rowSpanL="5" showToolbar="true" />
+<widget name="Widget3" type="pivot" subtype="barChart" title="Late sales orders" dataSource="BasketReady/LateSalesOrders.pivot" width="500" height="300" homeRowL="5" homeColL="0" colSpanL="6" rowSpanL="5" showToolbar="true" />
+<widget name="Widget4" type="pivot" subtype="barChart" title="Booked revenue by product" dataSource="BasketReady/RevenueByProduct.pivot" width="500" height="300" homeRowL="5" homeColL="6" colSpanL="6" rowSpanL="5" showToolbar="true" />
+<widget name="Widget5" type="pivot" subtype="barChart" title="Daily peak humidity (%)" dataSource="BasketReady/Humidity.pivot" width="500" height="300" homeRowL="10" homeColL="0" colSpanL="6" rowSpanL="5" showToolbar="true" />
+<widget name="Widget6" type="pivot" subtype="barChart" title="Latest warehouse humidity (%)" dataSource="BasketReady/CurrentHumidity.pivot" width="500" height="300" homeRowL="10" homeColL="6" colSpanL="6" rowSpanL="5" showToolbar="true" />
+</dashboard>
+</Export>
