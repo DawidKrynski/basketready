@@ -1,132 +1,110 @@
-# BasketReady REST API contract (v1)
+# BasketReady REST API contract (v2, implemented)
 
-Base path: `/api/basketready/v1`, basic auth, JSON. All dates `YYYY-MM-DD`. Money in USD as numbers with 2 decimals. Every endpoint accepts an optional `asOf` query parameter (business date); default is `BasketReady.Clock.Today()` (2026-12-11 in the demo).
-
-Already implemented: `GET /lots/next`, `GET /lots`, `GET /summary`.
+Base: `/api/basketready/v1`, authenticated JSON. Dates are `YYYY-MM-DD`; monetary
+values are USD rounded to cents. Snapshot defaults to 2026-12-11; plan date defaults
+to 2026-12-14. `asOf` overrides the plan date without changing the global clock.
+Successful responses expose `snapshotDate` and `planDate`. Read-only summary cubes
+are fixed to the current clock: a different or invalid `asOf` returns JSON 400.
 
 ## GET /pack-plan
 
-Query: `asOf`, `horizonDays` (default 7).
+Parameters: `asOf`, `horizonDays` (integer 0..31, default 7, both endpoints included).
+Returns `asOf`, `snapshotDate`, `planDate`, `horizonDays`, `planVersion`, `totals`,
+`baskets`, `demand`, `headline`, `waste`, and `decisions`. `blockers` is an identical
+alias for one compatibility version.
 
-Answers Sam's Monday question: how many baskets of each type can be packed today and in the horizon, what blocks the rest, and what it costs.
+- `demand`: `openOrders`, `forecastGross`, `forecastConsumed`, `forecastNet`, `total`,
+  `horizonEnd`, and `throughHorizon` with the same counts through January 31.
+  Forecast consumes orders in the same product/location/bucket and spreads the
+  remainder evenly. Real orders win allocation ties. Fractional forecast baskets
+  are expectations; they never create physical pick-list lines.
+- `headline`: `packReadyToday`, `basketsDueThisWeek` (seven dates, including overdue),
+  `wasteValue`, `wasteUnits`, `unneededPoValue`, `valueAtRisk`. The last is unallocated
+  sales value plus projected inventory loss, excluding purchase cash. Do not sum
+  decision impacts: components and humidity overlap.
+- `totals`: `ordersDue`, `ordersPackable` (real orders only), `basketsDue`,
+  `basketsPackableNow`, `basketsPackableInHorizon`, `valueDue`, `valueAtRisk`
+  (unallocated order/forecast sales value). `baskets[]` keeps the same per-product
+  counts, components, exclusions and bottleneck detail as v1.
+- `waste`: `units`, `value`, `unknownCostUnits`, `lots[]`. Each lot has `lotUid`,
+  `componentId`, `units`, `value` (null if cost unknown), `unitCost`, `unusableDate`,
+  `expirationDate`, `location`, `inbound`, `expired`.
+- Eligibility on day D requires `expiration day - D > 21`: exactly 21 is excluded.
+  Unknown expiry and humidity holds exclude supply. Shared FEFO is atomic across
+  each basket recipe. Risk-adjusted inbound on or before D counts as planning
+  availability; expected receipts do not appear on the physical pick list.
+- `planVersion` hashes every planning input, including forecast, weighted purchase
+  costs, native decision effects, reservations and context. Default plans are
+  precomputed by refresh; a new context can require a cold calculation.
 
-```json
-{
-  "asOf": "2026-12-11",
-  "horizonDays": 7,
-  "planVersion": "c3f1...",
-  "totals": {
-    "ordersDue": 412, "ordersPackable": 301,
-    "basketsDue": 5200, "basketsPackableNow": 3810, "basketsPackableInHorizon": 4620,
-    "valueDue": 182340.00, "valueAtRisk": 31250.50
-  },
-  "baskets": [
-    {
-      "productId": "PROD001", "name": "Classic Holiday Crunch Basket",
-      "basketsDue": 640, "packableNow": 410, "packableInHorizon": 590, "shortfall": 50,
-      "valueAtRisk": 2150.00,
-      "bottleneck": {
-        "componentId": "PART004", "name": "Gingerbread Cookies",
-        "reason": "late-inbound",
-        "detail": "PO 216a... from Golden Oven due 2026-12-14, supplier delivers 36% of lines late"
-      },
-      "components": [
-        {"componentId": "PART004", "qtyPerBasket": 1, "eligibleNow": 410, "inboundInHorizon": 180,
-         "excluded": [{"reason": "expires within 21 days", "qty": 320}, {"reason": "humidity hold", "qty": 0}]}
-      ]
-    }
-  ],
-  "blockers": [
-    {
-      "issueUid": "BR-BLK-PART004-20261211", "status": "workflow",
-      "type": "component-shortage", "title": "Gingerbread Cookies short for 3 basket types",
-      "componentId": "PART004", "affectedBaskets": ["PROD001", "PROD004", "PROD007"],
-      "affectedOrders": 37, "valueAtRisk": 8420.00,
-      "options": [
-        {"option": "A", "name": "Expedite PO from Golden Oven", "description": "...",
-         "costImpact": 640.00, "savedValue": 8420.00, "savedBaskets": 180, "recommended": true},
-        {"option": "B", "name": "Substitute with Spiced Shortbread", "description": "...",
-         "costImpact": 210.00, "savedValue": 6100.00, "savedBaskets": 130, "recommended": false},
-        {"option": "C", "name": "Re-sequence packing to high value orders", "description": "...",
-         "costImpact": 0.00, "savedValue": 3900.00, "savedBaskets": 0, "recommended": false}
-      ]
-    }
-  ]
-}
-```
+## GET /decisions?type=
 
-Rules:
-- `basketsDue`: open sales order line quantity (ordered minus shipped) of basket products whose requested (or committed) ship date is on or before `asOf + horizonDays`, including overdue lines.
-- A component lot is eligible for packing on day D if it is not expired, has more than 21 days of shelf life left on D (day 21 is excluded), has available quantity (quantity minus quantityReserved), and is not on humidity hold.
-- Allocation is FEFO per component and by order priority (overdue first, then earliest requested ship date, then highest order value) across all basket types that share a component.
-- Inbound stock counts from its risk adjusted arrival date: ETA plus the supplier's observed average delay (from the Task 1 cube), never earlier than ETA.
-- `planVersion` is a stable hash of the inputs (inventory incl. reservations, open order lines, open inbound, holds, asOf, horizon). It changes whenever any input changes.
+Optional type: `shortage | waste | buying | humidity`; invalid type returns 400.
+Returns `{snapshotDate, planDate, planVersion, decisions: [...]}`.
+`GET /decisions/{uid}` returns detail; `GET /blockers/{uid}` remains an alias.
 
-## GET /blockers/{issueUid}
+Common fields: `issueUid`, `status`, `type`, `title`, `componentId`,
+`affectedBaskets`, `affectedOrders`, `valueAtRisk`, `rootCause`, `impact`,
+`affectedOrderList` (top 50), `options`. Empty affected lists are normal for waste
+and buying. Each option has `option`, `name`, `description`, `costImpact`,
+`savedValue`, `savedBaskets`, `recommended`. Waste/buying additionally expose
+`netValue`. These values are estimates under [the model assumptions](engine.md).
 
-The same blocker object as in `/pack-plan`, plus `rootCause`, `impact`, `affectedOrderList` (top 50 by value: orderId, customer, basket, qty, requestedShipDate, value).
+- Shortage: component Issue `BR-BLK-<component>-<YYYYMMDD>`; reason is
+  `component-shortage`, `late-inbound` or `humidity-hold`. Three evaluated choices.
+- Humidity: reused native daily humidity Issue, two choices, optional
+  `relatedComponentIds`. Inspection/release affects exposed lots.
+- Waste: Product Issue `BR-WST-<component>-<YYYYMMDD>`, with `units`, `lots[]`.
+  A prioritizes this week's baskets (`recoveredUnits`); B short-dated promotion;
+  C donation; D write-off. B/C/D include `movedUnits`, persist native
+  `PackDisposition` records and reduce planning/lot availability.
+- Buying: PurchaseOrder Issue `BR-BUY-<first 12 PO characters>-<YYYYMMDD>`, with
+  `purchaseOrderId`, `unneededValue`, `reviewed`, `lines[]` (quantity, needed,
+  unneeded, unitCost, arrival, neededDate, futureWasteAvoided). A postpones;
+  B reduces; C keeps. Options include `cashSaved`, `cashDeferred`,
+  `futureWasteAvoided`. Reviewed keep decisions remain closed with exposure visible.
+  Future demand outside January is unknown; do not equate excess with expiry loss.
 
-Native navigation limitation: v1 does not return the numeric SCO issue ID or
-Interoperability session ID. The UI can open the Management Portal and message
-viewer with the issue UID as lookup context, but cannot construct a verified
-direct link to that analysis's Visual Trace. Exact record/trace links require
-the backend to expose those identifiers or resolved same-origin portal URLs.
-Do not derive a session ID from an issue UID or use a fabricated trace link.
+## POST /decisions/{uid}/decide
 
-## POST /blockers/{issueUid}/decide
+Alias: `POST /blockers/{uid}/decide`.
+Body: `{"option":"B","planVersion":"...","comment":"optional, up to 512 chars"}`.
+The API submits native `completeissueworkflow`; resumed BPL validates and commits
+policy/native fields, physical reservations when applicable, and decision receipt
+in one transaction. Waste/buying decisions do not reserve baskets.
+Response: `{snapshotDate, planDate, issueUid, option, status:"closed", reservations,
+pickListLines, planVersion, replayed:false}`. Identical retries return the original
+receipt with `replayed:true`, including after later decisions. Stale inputs return
+409 `stale-plan` and `currentPlanVersion`; unknown UID 404; invalid option/body 400.
+Native workflow may return 409 `workflow-not-ready` or `decision-in-progress`.
+503 `workflow-submit-pending` / `decision-pending` means retry the identical request.
 
-Body: `{"option": "A", "planVersion": "c3f1...", "comment": "optional"}`.
+## Other routes
 
-- Completes the SCO issue workflow with the selected option (`/scbi/v1/completeissueworkflow`) and applies the side effect of the option (reservations, expedite flag on the PO, substitution, re-sequencing, hold release).
-- Writes reservations (lot, qty, sales order line) and raises `ProductInventory.quantityReserved` accordingly, in one transaction.
-- Idempotent: repeating the same decision returns the same result with `"replayed": true` and changes nothing.
-- `409` with `{"error": "stale-plan", "currentPlanVersion": "..."}` when `planVersion` does not match the current plan. `400` for an option that the issue does not offer. `404` for an unknown issue.
-- Response: `{"issueUid", "option", "status": "closed", "reservations": n, "pickListLines": n, "planVersion": "<new>", "replayed": false}`.
-
-## GET /pick-list
-
-Query: `asOf`. Lines to pack today: `{"lines": [{"lotUid", "lotNumber", "componentId", "componentName", "qty", "zone", "basketProductId", "salesOrderId", "salesOrderLineId"}], "planVersion"}`. Ordered by zone then component.
-
-## GET /graph
-
-Query: `componentId` or `issueUid`. Blast radius for the UI:
-`{"nodes": [{"id", "type": "shipment"|"component"|"basket"|"order"|"value", "label", "value"}], "edges": [{"from", "to", "label"}], "valueAtRisk"}`. Shipment -> component -> baskets -> orders (top 20 plus one aggregated "N more" node) -> value.
-
-## GET /simulate
-
-Query: `from` (default asOf), `to` (default 2026-12-24), `policy` = `none` | `recommended`. Day by day replay of the horizon: `{"policy", "days": [{"date", "basketsPacked", "ordersShippedOnTime", "ordersLate", "valueShippedOnTime", "valueLost"}], "totals": {...}}`. `recommended` applies the recommended option of each blocker on the day it appears.
+- `GET /lots`, `GET /lots/next`: `item` required; `asOf`, `location`, `minDays`
+  optional (default 21, exclusive). Subtract reservations and native dispositions.
+  No eligible next lot returns 404 with `lot:null`, `skipped`, `error`, `message`.
+- `GET /summary`: six native KPIs and `humidityExposure`; optional `asOf` must
+  equal the configured plan date. Invalid or unsupported dates return 400.
+- `GET /pick-list`: `asOf`; `{snapshotDate,planDate,lines,planVersion}`. Physical
+  real-order picks only, ordered by zone/component; includes existing reservations.
+- `GET /graph`: `componentId` or `issueUid`; `{nodes,edges,valueAtRisk}` plus dates.
+  Shortages show shipment/component/basket/order/value; waste/buying show exposure.
+  Native issue/session deep links are not fabricated; use UID in the SCO portal.
+- `GET /simulate`: `from` defaults to plan date, `to` to 2027-01-31,
+  `policy=none|recommended`. Range must stay within 2026-12-14..2027-01-31.
+  Returns dates, policy, `days[]`, `totals`. Daily fields: `date`, `basketsPacked`,
+  `ordersShippedOnTime`, `ordersLate`, `valueShippedOnTime`, `valueLost`, `wasteValue`,
+  `wasteUnits`, `poCash`, `poCashSaved`, `poCashDeferred`, `recoveryValue`,
+  `dispositionCostValue`. Totals add `decisionCost`, `netValue`. Receipts count once;
+  only real complete orders count as shipments. Both policies use the same frozen
+  initial snapshot. Setup precomputes both default policies; their cached results
+  follow the baseline input hash. A custom range requires a cold calculation.
+  Daily money is rounded; sum may differ from totals by cents.
 
 ## Errors
 
-Always JSON: `{"error": "<code>", "message": "<human text>"}` with the proper HTTP status.
-
-
-## Engine clarifications
-
-- The horizon includes both endpoints and accepts integers 0..31. Missing ship
-  dates cannot be scheduled and are excluded. Only actual shipped quantities
-  reduce open demand. `ordersPackable` means all included lines allocated in the
-  horizon; `valueAtRisk` is unallocated sales value, not an on-time guarantee.
-- `packableNow` includes complete baskets already committed by application
-  reservations. Pick lists include those reservations and additional unreserved
-  physical picks, but never expected receipt pseudo-lots.
-- Component and reused native humidity blockers overlap. Do not sum their values.
-  Humidity blockers can also carry `relatedComponentIds`. Closed blockers may
-  disappear when they no longer constrain demand. `type` can be
-  `component-shortage`, `late-inbound`, or `humidity-hold`.
-- Option savings come from re-running shared allocation; a re-sequence may have
-  negative `savedBaskets` or `savedValue`. A zero-cost option can retain the
-  current due-date sequence. At most one expedite PO is offered per blocker,
-  selected by net recovered value.
-- Decisions use the date/horizon of the last evaluated blocker. A different
-  client's context can invalidate that version. Native workflow startup can
-  return 409 `workflow-not-ready`; another pending decision returns 409
-  `decision-in-progress`. Recurring shortages reopen the same Issue; earlier
-  decision receipts remain replayable after a later decision. A workflow transport timeout returns 503
-  `workflow-submit-pending` or `decision-pending`; retry the identical request.
-- Simulation accepts dates only in 2026-12-11..2026-12-24. It uses a frozen initial
-  snapshot, so real decisions do not contaminate the comparison. Totals add
-  `decisionCost` and `netValue`. Daily late counts count completed late orders
-  and, on the final day, still incomplete orders, each only once. Lost value is
-  whole-order sales value for those orders, not merely unfilled components.
-  See [the model](engine.md) for assumptions and limits.
+All application errors and unknown routes are JSON with `error` and `message` and
+appropriate HTTP status. Server authentication can return its own 401 challenge.
+Examples: `invalid-parameters`, `unsupported-date`, `invalid-type`, `not-found`,
+`stale-plan`, `setup-in-progress`. Unknown routes return JSON 404, not an empty body.

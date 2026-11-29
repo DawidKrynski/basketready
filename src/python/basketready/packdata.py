@@ -15,7 +15,9 @@ def number(value):
 
 
 def snapshot(as_of):
-    stamp = day(as_of)
+    import iris
+    snapshot_date = str(iris.cls('BasketReady.Clock').SnapshotISO())
+    stamp = day(snapshot_date)
     names = dict(query('SELECT uid,name FROM SC_Data.Product'))
     bom = records('SELECT productId,itemId,quantity,isAlternate,substituteFor FROM SC_Data.BOM',
                   'basket component qty alternate substituteFor')
@@ -25,7 +27,7 @@ def snapshot(as_of):
     shipped = dict(query('''SELECT l.salesOrderLineId,SUM(l.quantityShipped) FROM SC_Data.SalesShipmentLine l
                            JOIN SC_Data.SalesShipment s ON s.uid=l.salesShipmentId
                            WHERE s.actualShipDate IS NOT NULL AND CAST(s.actualShipDate AS DATE)<=?
-                           GROUP BY l.salesOrderLineId''', as_of))
+                           GROUP BY l.salesOrderLineId''', snapshot_date))
     orders = records('''SELECT l.uid,o.uid,l.productId,l.quantity,l.value,o.orderValue,
                        COALESCE(l.requestedShipDate,o.requestedShipDate,o.committedShipDate),c.name
                        FROM SC_Data.SalesOrderLine l JOIN SC_Data.SalesOrder o ON o.uid=l.salesOrderId
@@ -39,6 +41,8 @@ def snapshot(as_of):
         r['qty'] = max(0, original - number(shipped.get(r['uid'])))
         r['orderValue'] = number(r['orderValue'])
         r['due'] = day(r['due']).isoformat()
+        r['location'] = 'LOC-WARE-001'
+        r['source'] = 'orders'
     zones = dict(query('SELECT lotUid,zone FROM SC_Data.PackLotZone'))
     sensitive = {r[0] for r in query('SELECT productId FROM SC_Data.PackComponent WHERE humiditySensitive=1')}
     humidity = records('''SELECT h.uid,h.locationId,h.day FROM SC_Data.HumidityDay h
@@ -78,21 +82,25 @@ def snapshot(as_of):
     delay = {supplier: sum(values) / len(values) for supplier, values in delays.items()}
     inbound = []
     po_lines = records('''SELECT l.uid,l.purchaseOrderId,l.productId,l.quantity,p.supplierId,
-                         COALESCE(l.requestedDeliveryDate,p.requestedDeliveryDate)
+                         COALESCE(l.requestedDeliveryDate,p.requestedDeliveryDate),
+                         COALESCE(l.shipToLocationId,p.shipToLocationId),l.value
                          FROM SC_Data.PurchaseOrderLine l JOIN SC_Data.PurchaseOrder p ON p.uid=l.purchaseOrderId
                          WHERE p.orderStatus='Open' AND (l.status IS NULL OR l.status NOT IN ('Closed','Cancelled'))''',
-                      'uid po component qty supplier due')
+                      'uid po component qty supplier due location value')
     for r in po_lines:
+        r['received'] = received[r['uid']]
+        r['unitCost'] = number(r['value']) / number(r['qty']) if number(r['qty']) else 0
         remaining = max(0, number(r['qty']) - received[r['uid']])
+        r['remaining'] = remaining
         for s in sorted(pending[r['uid']], key=lambda x:x['uid']):
             qty = min(remaining, number(s['qty']))
             eta = s['eta'] or s['shipDue'] or r['due']
             if qty and eta:
-                inbound.append(dict(uid=s['uid'], po=r['po'], component=r['component'], qty=qty,
+                inbound.append(dict(uid=s['uid'], po=r['po'], lineId=r['uid'], component=r['component'], qty=qty, location=r['location'], unitCost=r['unitCost'],
                     eta=day(eta).isoformat(), delay=delay.get(r['supplier'], 0), supplier=r['supplier'], shipmentId=s['shipmentId']))
                 remaining -= qty
         if remaining and r['due']:
-            inbound.append(dict(uid=r['uid'], po=r['po'], component=r['component'], qty=remaining,
+            inbound.append(dict(uid=r['uid'], po=r['po'], lineId=r['uid'], component=r['component'], qty=remaining, location=r['location'], unitCost=r['unitCost'],
                 eta=day(r['due']).isoformat(), delay=delay.get(r['supplier'], 0), supplier=r['supplier'], shipmentId=r['po']))
     policies = [json.loads(r[0]) for r in query('SELECT payload FROM BasketReady_Data.Policy')]
     for po, arrival in query('SELECT purchaseOrderId,arrivalDate FROM SC_Data.PackExpedite WHERE expedited=1'):
@@ -103,5 +111,20 @@ def snapshot(as_of):
     allocations = records('SELECT lineId,baskets,packDay FROM BasketReady_Data.Allocation', 'lineId baskets day')
     for r in allocations:
         r['baskets'] = number(r['baskets'])
-    return dict(names=names, bom=bom, orders=orders, lots=lots, inbound=inbound, policies=policies,
+    forecast = records('SELECT uid,productId,locationId,startDate,timeFrameDays,quantity FROM SC_Data.DemandPlan',
+                       'uid basket location start days qty')
+    for r in forecast:
+        r['qty'], r['days'] = number(r['qty']), number(r['days'])
+        r['start'] = day(r['start']).isoformat()
+    unit_costs = {r[0]: number(r[1]) / number(r[2]) for r in query(
+        'SELECT productId,SUM(value),SUM(quantity) FROM SC_Data.PurchaseOrderLine WHERE quantity>0 AND value IS NOT NULL GROUP BY productId') if number(r[2])}
+    basket_values = {r[0]: number(r[1]) / number(r[2]) for r in query(
+        'SELECT productId,SUM(value),SUM(quantity) FROM SC_Data.SalesOrderLine WHERE quantity>0 AND value IS NOT NULL GROUP BY productId') if number(r[2])}
+    # A native custom record tracks units removed by promotion, donation or write-off.
+    dispositions = records('SELECT uid,lotUid,quantity,disposition FROM SC_Data.PackDisposition', 'uid lotUid qty disposition')
+    for lot in lots:
+        lot['quantity'] = max(lot['reserved'], lot['quantity'] - sum(number(r['qty']) for r in dispositions if r['lotUid'] == lot['uid']))
+    return dict(snapshotDate=snapshot_date, demandHorizon='2027-01-31', forecast=forecast,
+                unitCosts=unit_costs, basketValues=basket_values, poLines=po_lines, dispositions=dispositions,
+                names=names, bom=bom, orders=orders, lots=lots, inbound=inbound, policies=policies,
                 allocations=allocations, decisionVersions=[r[0] for r in query('SELECT uid FROM BasketReady_Data.DecisionReceipt')], assumptions={r[0]: number(r[1]) for r in query('SELECT uid,value FROM SC_Data.PackAssumption')})

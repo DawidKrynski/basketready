@@ -21,6 +21,8 @@ ClassMethod Refresh() As %Status [ Language = python ]
     path = str(iris.gref("^BasketReady")["appDir"]) + "/src/python"
     if path not in sys.path:
         sys.path.insert(0, path)
+    from basketready.packbootstrap import reload_changed
+    reload_changed()
     from basketready.packservice import refresh
     refresh()
     return 1
@@ -31,6 +33,8 @@ ClassMethod Details(uid As %String) As %String [ Language = python ]
     path = str(iris.gref("^BasketReady")["appDir"]) + "/src/python"
     if path not in sys.path:
         sys.path.insert(0, path)
+    from basketready.packbootstrap import reload_changed
+    reload_changed()
     from basketready.runtime import query
     return query("SELECT payload FROM BasketReady_Data.Blocker WHERE uid=?", uid)[0][0]
 }
@@ -40,6 +44,8 @@ ClassMethod Apply(uid As %String, option As %String) As %Status [ Language = pyt
     path = str(iris.gref("^BasketReady")["appDir"]) + "/src/python"
     if path not in sys.path:
         sys.path.insert(0, path)
+    from basketready.packbootstrap import reload_changed
+    reload_changed()
     from basketready.packservice import apply_decision
     apply_decision(uid, option)
     return 1

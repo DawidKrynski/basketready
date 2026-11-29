@@ -3,6 +3,7 @@ import csv
 from pathlib import Path
 
 DEFINITIONS = {
+    "PackDisposition": [("lotUid", "String"), ("quantity", "Numeric"), ("disposition", "String"), ("decisionUid", "String")],
     "PackLotZone": [("lotUid", "String"), ("zone", "String")],
     "PackComponent": [("productId", "String"), ("humiditySensitive", "Boolean")],
     "PackAssumption": [("value", "Numeric"), ("rationale", "String")],

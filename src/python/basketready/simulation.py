@@ -8,21 +8,58 @@ from .packplan import plan, allocate, apply_action, inbound_lots, money
 
 def simulate(baseline, start, end, policy):
     start, end = day(start), day(end)
-    if policy not in ('none','recommended') or start > end or (end-start).days > 31:
-        raise ValueError('policy must be none or recommended and range must be ordered, at most 32 days')
+    if policy not in ('none','recommended') or start > end or (end-start).days > 90:
+        raise ValueError('policy must be none or recommended and range must be ordered, at most 91 days')
     data = deepcopy(baseline)
     data['orders'] = [r for r in data['orders'] if r.get('due') and day(r['due']) <= end and r['qty'] > 0]
+    from .packdemand import expand
+    from .packprojection import projection, waste_decisions, buying_decisions
+    data['orders'] = expand(data, start, end)
+    data['forecastExpanded'] = True
+    data['forecast'] = []
+    data['demandHorizon'] = end.isoformat()
+    data['dailyProjection'] = True
+    economic = dict(wasteValue=0, wasteUnits=0, poCash=0, poCashSaved=0, poCashDeferred=0,
+                    recoveryValue=0, dispositionCostValue=0)
     # Baseline is captured before the first decision. Replay consumes supply itself.
     data['allocations'] = []
     original = deepcopy(data['orders'])
     order_lines = defaultdict(list)
     for row in original:
-        order_lines[row['orderId']].append(row)
+        if row.get('source') != 'forecast':
+            order_lines[row['orderId']].append(row)
     done = set()
     days, decisions = [], []
     for offset in range((end-start).days+1):
         stamp = start + timedelta(days=offset)
         horizon = min(7, (end-stamp).days)
+        daily_economic = dict(wasteValue=0, wasteUnits=0, poCash=0, poCashSaved=0, poCashDeferred=0,
+                              recoveryValue=0, dispositionCostValue=0)
+        if policy == 'recommended' and offset == 0:
+            watch = projection(data, stamp, end)
+            initial = waste_decisions(data, stamp, end, watch) + buying_decisions(data, stamp, end)
+            for b in initial:
+                # Recompute every decision against the result of preceding decisions.
+                current = (waste_decisions(data, stamp, end, projection(data, stamp, end), only_component=b['componentId'])
+                           if b['type'] == 'waste' else buying_decisions(data, stamp, end))
+                b = next((x for x in current if x['issueUid'] == b['issueUid']), None)
+                if not b:
+                    continue
+                o = next(x for x in b['options'] if x['recommended'])
+                action = o['_action']
+                if action['kind'] == 'dispose':
+                    lot_cost = {l['uid']: data.get('unitCosts', {}).get(l['component'], 0) for l in data['lots']}
+                    cost_value = sum(r['qty']*lot_cost[r['lotUid']] for r in action['lots'])
+                    if action['disposition'] == 'write-off':
+                        daily_economic['wasteValue'] += cost_value
+                        daily_economic['wasteUnits'] += sum(r['qty'] for r in action['lots'])
+                    else:
+                        daily_economic['dispositionCostValue'] += cost_value
+                        daily_economic['recoveryValue'] += o['savedValue']
+                daily_economic['poCashSaved'] += o.get('cashSaved', 0)
+                daily_economic['poCashDeferred'] += o.get('cashDeferred', 0)
+                data = apply_action(data, action, stamp)
+                decisions.append(dict(date=stamp.isoformat(), action=o['name'], cost=o['costImpact']))
         if policy == 'recommended':
             # Re-evaluate after each decision; never add overlapping option savings.
             seen = set()
@@ -47,8 +84,17 @@ def simulate(baseline, start, end, policy):
         for lot in arrivals:
             if lot['uid'][3:] in arrived:
                 lot['holds'] = []
+                original_inbound = next(r for r in data['inbound'] if r['uid'] == lot['uid'][3:])
+                daily_economic['poCash'] += lot['quantity'] * original_inbound.get('unitCost', data.get('unitCosts', {}).get(lot['component'], 0))
                 data['lots'].append(lot)
         data['inbound'] = [r for r in data['inbound'] if r['uid'] not in arrived]
+        # Once a lot crosses the strict basket shelf-life boundary, book the loss once.
+        for lot in data['lots']:
+            if lot.get('expiry') and day(lot['expiry']) - timedelta(days=21) <= stamp:
+                unused = max(0, lot['quantity'] - lot.get('reserved', 0))
+                daily_economic['wasteUnits'] += unused
+                daily_economic['wasteValue'] += unused * data.get('unitCosts', {}).get(lot['component'], 0)
+                lot['quantity'] -= unused
         allocation = allocate(data, stamp, horizon)
         events = [e for e in allocation['events'] if e['day'] == stamp.isoformat()]
         used = defaultdict(float)
@@ -76,9 +122,13 @@ def simulate(baseline, start, end, policy):
                 row['ordersLate'] += 1; row['valueLost'] += value
             done.add(oid)
         row['valueShippedOnTime'], row['valueLost'] = money(row['valueShippedOnTime']), money(row['valueLost'])
+        for key, value in daily_economic.items():
+            economic[key] += value
+            row[key] = money(value)
         days.append(row)
     totals = {k: money(sum(r[k] for r in days)) if k.startswith('value') else sum(r[k] for r in days)
               for k in days[0] if k != 'date'}
     totals['decisionCost'] = money(sum(d['cost'] for d in decisions))
-    totals['netValue'] = money(totals['valueShippedOnTime'] - totals['decisionCost'])
-    return dict(policy=policy, days=days, totals=totals)
+    totals.update({k: money(v) for k,v in economic.items()})
+    totals['netValue'] = money(totals['valueShippedOnTime'] + totals['recoveryValue'] - totals['decisionCost'] - totals['wasteValue'] - totals['dispositionCostValue'])
+    return dict(snapshotDate=baseline.get('snapshotDate', '2026-12-11'), planDate=start.isoformat(), policy=policy, days=days, totals=totals)

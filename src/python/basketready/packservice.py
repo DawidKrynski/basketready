@@ -5,6 +5,24 @@ import json
 from .runtime import today, query
 from .packdata import snapshot
 from .packplan import plan, public_plan
+from .packprojection import enrich
+
+
+def evaluated(data, as_of, horizon, with_options=True):
+    from .packplan import version
+    key = 'plan-' + str(as_of) + '-' + str(horizon)
+    fingerprint = version(data, as_of, horizon)
+    cached = query('SELECT payload FROM BasketReady_Data.Scenario WHERE uid=?', key) if with_options else []
+    if cached:
+        previous = json.loads(cached[0][0])
+        if previous['planVersion'] == fingerprint:
+            previous['decisions'] = previous['blockers']
+            return previous
+    result = with_humidity(data, plan(data, as_of, horizon, with_options))
+    result = enrich(data, result, with_options)
+    if with_options:
+        save('BasketReady.Data.Scenario', key, payload=json.dumps(result))
+    return result
 
 
 class APIError(Exception):
@@ -33,9 +51,14 @@ def clean_blocker(b):
 
 
 def graph(data, result, component, uid):
-    b = next((b for b in result['blockers'] if b['issueUid'] == uid or b['componentId'] == component), None)
+    b = next((b for b in result['blockers'] if (uid and b['issueUid'] == uid) or (component and b['componentId'] == component)), None)
     if not b:
         raise APIError(404, 'not-found', 'No current blocker for this component or issue')
+    if b['type'] in ('waste', 'buying'):
+        key = b.get('purchaseOrderId') or b['componentId']
+        nodes = [dict(id=key, type='shipment' if b['type'] == 'buying' else 'component', label=b['title'], value=b['valueAtRisk']),
+                 dict(id='value', type='value', label='Cost exposure', value=b['valueAtRisk'])]
+        return dict(nodes=nodes, edges=[dict(**{'from':key}, to='value', label=b['type'])], valueAtRisk=b['valueAtRisk'])
     component = b['componentId']
     nodes = {component: dict(id=component, type='component', label=data['names'].get(component, component), value=b['valueAtRisk'])}
     edges = []
@@ -74,7 +97,7 @@ def graph(data, result, component, uid):
 
 def pick_list(data, result):
     lines = [dict(r, componentName=data['names'].get(r['componentId'], r['componentId']))
-             for r in result['_allocation']['picks'] if r['day'] == result['asOf'] and not r['inbound']]
+             for r in result['_allocation']['picks'] if r['day'] == result['asOf'] and not r['inbound'] and r.get('source') != 'forecast']
     for payload, in query('SELECT payload FROM BasketReady_Data.Reservation'):
         r = json.loads(payload)
         if r['day'] == result['asOf']:
@@ -85,38 +108,43 @@ def pick_list(data, result):
     return dict(lines=lines, planVersion=result['planVersion'])
 
 
-def dispatch(endpoint, uid='', as_of='', horizon='7', component='', body='', start='', end='', policy='none'):
+def dispatch(endpoint, uid='', as_of='', horizon='7', component='', body='', start='', end='', policy='none', decision_type=''):
     try:
         as_of, horizon = parameters(as_of, horizon)
         if endpoint == 'simulate':
-            from .simulation import simulate
             start = start or as_of
-            end = end or '2026-12-24'
+            end = end or '2027-01-31'
             try:
                 if date.fromisoformat(start).isoformat() != start or date.fromisoformat(end).isoformat() != end:
                     raise ValueError()
-                if start < '2026-12-11' or end > '2026-12-24':
+                if start < '2026-12-14' or end > '2027-01-31':
                     raise ValueError()
                 stored = query("SELECT payload FROM BasketReady_Data.Scenario WHERE uid='initial'")
                 if not stored:
                     raise APIError(503, 'baseline-not-ready', 'Simulation baseline has not been installed')
-                return 200, simulate(json.loads(stored[0][0]), start, end, policy)
+                if policy not in ('none', 'recommended') or start > end:
+                    raise ValueError()
             except (ValueError, TypeError):
-                raise APIError(400, 'invalid-parameters', 'Simulation requires 2026-12-11 <= from <= to <= 2026-12-24 and policy none or recommended')
+                raise APIError(400, 'invalid-parameters', 'Simulation requires 2026-12-14 <= from <= to <= 2027-01-31 and policy none or recommended')
+            return 200, simulation_result(json.loads(stored[0][0]), start, end, policy)
         if endpoint == 'decide':
             return 200, decide(uid, body, as_of, horizon)
         with locked():
             data = snapshot(as_of)
-            result = plan(data, as_of, horizon)
-            if endpoint == 'plan':
+            result = evaluated(data, as_of, horizon)
+            if endpoint in ('plan', 'decisions'):
                 sync_issues(data, result)
             else:
-                with_humidity(data, result)
                 states = dict(query('SELECT uid,status FROM SC_Data.Issue'))
                 for blocker in result['blockers']:
                     blocker['status'] = states.get(blocker['issueUid'], 'open')
         if endpoint == 'plan':
             return 200, public_plan(result)
+        if endpoint == 'decisions':
+            if decision_type and decision_type not in ('shortage', 'waste', 'buying', 'humidity'):
+                raise APIError(400, 'invalid-type', 'type must be shortage, waste, buying or humidity')
+            return 200, dict(snapshotDate=result['snapshotDate'], planDate=as_of, planVersion=result['planVersion'],
+                             decisions=[clean_blocker(b) for b in result['decisions'] if not decision_type or b['type'] == decision_type])
         if endpoint == 'blocker':
             found = next((b for b in result['blockers'] if b['issueUid'] == uid), None)
             if not found:
@@ -131,6 +159,22 @@ def dispatch(endpoint, uid='', as_of='', horizon='7', component='', body='', sta
         raise APIError(404, 'not-found', 'Unknown endpoint')
     except APIError as exc:
         return exc.status, exc.body
+
+
+
+def simulation_result(baseline, start, end, policy):
+    from .simulation import simulate
+    from .packplan import version
+    key = 'simulation-' + policy + '-' + start + '-' + end
+    fingerprint = version(baseline, start, (date.fromisoformat(end)-date.fromisoformat(start)).days)
+    rows = query('SELECT payload FROM BasketReady_Data.Scenario WHERE uid=?', key)
+    if rows:
+        cached = json.loads(rows[0][0])
+        if cached['inputVersion'] == fingerprint:
+            return cached['result']
+    result = simulate(baseline, start, end, policy)
+    save('BasketReady.Data.Scenario', key, payload=json.dumps(dict(inputVersion=fingerprint, result=result)))
+    return result
 
 
 def checked(status):
@@ -192,7 +236,7 @@ def with_humidity(data, result):
         held = [l for l in data['lots'] if l['component'] in components and l['uid'] not in released and any(h.get('issueUid') == uid for h in l.get('holds', []))]
         if not held:
             continue
-        b = deepcopy(blockers[0]); b['issueUid'] = uid; b['type'] = 'humidity-hold'
+        b = deepcopy(blockers[0]); b['issueUid'] = uid; b['type'] = 'humidity'
         b['title'] = 'Inspect moisture-sensitive lots in exposed zones'
         b['rootCause'] = 'Native daily humidity alert affects dock and ambient lots. Outdoor weather is an inspection proxy.'
         b['relatedComponentIds'] = components
@@ -230,7 +274,7 @@ def update_scenarios(issue, blocker):
         scenario = iris.cls('SC.Core.Data.Internal.ActionScenario')._New()
         for field, value in dict(optionNumber=o['option'], optionName=o['name'], description=o['description'],
                                  costImpact=o['costImpact'], feasibility=1, recommended=int(o['recommended']),
-                                 supportingData=json.dumps(dict(savedValue=o['savedValue'], savedBaskets=o['savedBaskets']))).items():
+                                 supportingData=json.dumps({k:o[k] for k in ('savedValue', 'savedBaskets', 'netValue', 'cashSaved', 'cashDeferred', 'futureWasteAvoided', 'movedUnits', 'recoveredUnits') if k in o})).items():
             setattr(scenario, field, value)
         analysis.scenarios.Insert(scenario)
     analysis.rootCauseAnalysis = blocker['rootCause'][:512]
@@ -241,7 +285,6 @@ def update_scenarios(issue, blocker):
 def sync_issues(data, result):
     import iris
     from .install import api
-    with_humidity(data, result)
     existing = {r[0]: r[1] for r in query('SELECT uid,status FROM SC_Data.Issue')}
     active = set()
     for b in result['blockers']:
@@ -251,8 +294,9 @@ def sync_issues(data, result):
             b['status'] = existing.get(uid, 'closed')
             continue
         old = query('SELECT planVersion FROM BasketReady_Data.Blocker WHERE uid=?', uid)
-        save('BasketReady.Data.Blocker', uid, payload=json.dumps(b), planVersion=result['planVersion'],
-             asOf=result['asOf'], horizon=result['horizonDays'])
+        if not old or old[0][0] != result['planVersion']:
+            save('BasketReady.Data.Blocker', uid, payload=json.dumps(b), planVersion=result['planVersion'],
+                 asOf=result['asOf'], horizon=result['horizonDays'])
         issue = open_record('SC.Data.Issue', uid)
         is_new = issue is None
         rerun = False
@@ -260,21 +304,36 @@ def sync_issues(data, result):
             issue = iris.cls('SC.Data.Issue')._New()
             issue.uid = uid
             issue.triggerType = 'API'; issue.triggerObjectId = 'BasketReadyPack'
-            issue.impactedObjectType = 'Product'; issue.impactedObjectId = b['componentId']
+            issue.impactedObjectType = 'PurchaseOrder' if b['type'] == 'buying' else 'Product'
+            issue.impactedObjectId = b.get('purchaseOrderId') or b['componentId']
             issue.source = 'BasketReady'
         elif issue.processName != 'BasketReady.Process.BlockerAnalysis':
             rerun = True
+        if b.get('reviewed') and issue is not None:
+            b['status'] = 'closed'
+            continue
         if issue.status in ('closed', 'workflow action error'):
             issue.status = 'open'; rerun = True
         issue.description = b['title'][:128]
         issue.processName = 'BasketReady.Process.BlockerAnalysis'
         issue.issueCategory = b['type']; issue.severity = 2; issue.urgency = 2
         issue.issueData = json.dumps(dict(valueAtRisk=b['valueAtRisk'], affectedBaskets=b['affectedBaskets']), separators=(',', ':'))
-        checked(issue._Save())
+        if is_new or rerun or not old or old[0][0] != result['planVersion']:
+            checked(issue._Save())
+        dirty = iris.gref('^BasketReady')['scenarioDirty', uid]
         if rerun:
-            api('/api/SC/scbi/v1/runissueanalysis/' + uid, {'processName': issue.processName})
-        elif old and old[0][0] != result['planVersion']:
+            latest = query('SELECT TOP 1 status FROM SC_Core_Data_Internal.IssueAnalysis WHERE issueId=? ORDER BY runSequence DESC', issue._Id())
+            running = latest and latest[0][0] not in ('workflow', 'completed', 'failed', 'terminated')
+            if running:
+                # A reset or fast recurrence can race the asynchronous analysis worker.
+                # Reuse that worker, then refresh its scenarios once it reaches workflow.
+                iris.gref('^BasketReady')['scenarioDirty', uid] = 1
+            else:
+                api('/api/SC/scbi/v1/runissueanalysis/' + uid, {'processName': issue.processName})
+        elif (old and old[0][0] != result['planVersion']) or dirty:
             update_scenarios(issue, b)
+            if issue.status == 'workflow':
+                iris.gref('^BasketReady')['scenarioDirty', uid] = 0
         b['status'] = str(issue.status)
     # Only close issues managed by this evaluator, and only for this business date.
     for uid, payload in query('SELECT uid,payload FROM BasketReady_Data.Blocker WHERE asOf=?', result['asOf']):
@@ -297,7 +356,7 @@ def refresh():
     with locked():
         as_of = today()
         data = snapshot(as_of)
-        return sync_issues(data, plan(data, as_of, 7))
+        return sync_issues(data, evaluated(data, as_of, 7))
 
 
 def prepare(uid, payload, as_of, horizon, native=False):
@@ -322,7 +381,7 @@ def prepare(uid, payload, as_of, horizon, native=False):
         as_of, horizon = cached[0]
         horizon = int(horizon)
         data = snapshot(as_of)
-        result = with_humidity(data, plan(data, as_of, horizon))
+        result = evaluated(data, as_of, horizon)
         if payload['planVersion'] != result['planVersion']:
             raise APIError(409, 'stale-plan', 'Reload the current plan before deciding', currentPlanVersion=result['planVersion'])
         b = next((b for b in result['blockers'] if b['issueUid'] == uid), None)
@@ -384,9 +443,9 @@ def apply_decision(uid, option_number):
     from .packplan import apply_action, version
     with locked():
         decision = open_record('BasketReady.Data.Decision', uid)
-        if decision is None:
-            # Direct native workflow users get the same guarded decision path.
-            cached = query('SELECT planVersion,asOf,horizon FROM BasketReady_Data.Blocker WHERE uid=?', uid)[0]
+        cached = query('SELECT planVersion,asOf,horizon FROM BasketReady_Data.Blocker WHERE uid=?', uid)[0]
+        if decision is None or (decision.state == 'applied' and decision.planVersion != cached[0]):
+            # Direct native workflow users get the same guarded decision path, including reopened issues.
             prepare(uid, dict(option=option_number, planVersion=cached[0]), cached[1], int(cached[2]), native=True)
             decision = open_record('BasketReady.Data.Decision', uid)
         if decision.state == 'applied':
@@ -418,10 +477,13 @@ def apply_decision(uid, option_number):
                         from hashlib import sha256
                         zone_uid = zones[0][0] if zones else 'Z-' + sha256(lot.encode()).hexdigest()[:40]
                         save('SC.Data.PackLotZone', zone_uid, lotUid=lot, zone='dry room')
+            persist_operational_action(uid, action, data, request['asOf'])
             count = 0
             action_key = uid + '-' + str(decision.planVersion)
+            reserve = action['kind'] in ('expedite', 'release', 'substitute', 'resequence')
+            expected_lines = {r['salesOrderLineId'] for r in changed_plan['_allocation']['picks'] if r['inbound'] and r['day'] == request['asOf']}
             for r in changed_plan['_allocation']['picks']:
-                if r['inbound'] or r['day'] != request['asOf']:
+                if not reserve or r.get('source') == 'forecast' or r['salesOrderLineId'] in expected_lines or r['inbound'] or r['day'] != request['asOf']:
                     continue
                 lot = open_record('SC.Data.ProductInventory', r['lotUid'])
                 if number_or_zero(lot.quantity) - number_or_zero(lot.quantityReserved) + 1e-9 < r['qty']:
@@ -432,14 +494,15 @@ def apply_decision(uid, option_number):
                      lineId=r['salesOrderLineId'], quantity=r['qty'], payload=json.dumps(r))
                 count += 1
             for i,e in enumerate(changed_plan['_allocation']['events']):
-                if e['day'] == request['asOf']:
+                if reserve and not e['lineId'].startswith('FC-') and e['lineId'] not in expected_lines and e['day'] == request['asOf']:
                     save('BasketReady.Data.Allocation', f'{action_key}-{i}', decisionUid=action_key, lineId=e['lineId'],
                          baskets=e['baskets'], packDay=e['day'])
             receipt_uid = uid + '-' + str(decision.planVersion)
             save('BasketReady.Data.DecisionReceipt', receipt_uid, optionNumber=option_number, result='')
             new_data = snapshot(request['asOf'])
-            new_plan = plan(new_data, request['asOf'], request['horizon'], with_options=False)
-            result = dict(issueUid=uid, option=option_number, status='closed', reservations=count,
+            new_plan = evaluated(new_data, request['asOf'], request['horizon'])
+            result = dict(snapshotDate=new_data['snapshotDate'], planDate=request['asOf'],
+                          issueUid=uid, option=option_number, status='closed', reservations=count,
                           pickListLines=len(pick_list(new_data, new_plan)['lines']), planVersion=new_plan['planVersion'], replayed=False)
             checked(iris.cls('SC.Core.Util.IssueUtil').WorkflowActionStatus(uid, 1))
             save('BasketReady.Data.DecisionReceipt', receipt_uid, optionNumber=option_number, result=json.dumps(result))
@@ -458,3 +521,43 @@ def apply_decision(uid, option_number):
 
 def number_or_zero(value):
     return float(value or 0)
+
+
+def persist_operational_action(uid, action, data, as_of):
+    """Called inside the decision transaction. Native rows and receipt commit together."""
+    import iris
+    kind = action['kind']
+    if kind == 'dispose':
+        from hashlib import sha256
+        for row in action['lots']:
+            lot = open_record('SC.Data.ProductInventory', row['lotUid'])
+            prior = sum(float(r[0]) for r in query('SELECT quantity FROM SC_Data.PackDisposition WHERE lotUid=?', row['lotUid']))
+            available = number_or_zero(lot.quantity) - number_or_zero(lot.quantityReserved) - prior
+            if row['qty'] > available + 1e-5:
+                raise RuntimeError('Disposition exceeds unreserved inventory')
+            record_uid = 'D-' + sha256((uid + row['lotUid'] + str(prior)).encode()).hexdigest()[:40]
+            save('SC.Data.PackDisposition', record_uid, lotUid=row['lotUid'], quantity=row['qty'],
+                 disposition=action['disposition'], decisionUid=uid)
+    if kind not in ('postpone', 'reduce'):
+        return
+    po = open_record('SC.Data.PurchaseOrder', action['po'])
+    po.changeOrderDate = as_of + ' 00:00:00'
+    if kind == 'postpone':
+        po.requestedDeliveryDate = action['arrival'] + ' 00:00:00'
+        for line_id, in query('SELECT uid FROM SC_Data.PurchaseOrderLine WHERE purchaseOrderId=?', action['po']):
+            line = open_record('SC.Data.PurchaseOrderLine', line_id)
+            line.requestedDeliveryDate = action['arrival'] + ' 00:00:00'
+            checked(line._Save())
+    else:
+        for line_id, needed in action['needed'].items():
+            line = open_record('SC.Data.PurchaseOrderLine', line_id)
+            original = next(r for r in data['poLines'] if r['uid'] == line_id)
+            line.quantity = original['received'] + needed
+            line.value = round(float(line.quantity) * original['unitCost'], 2)
+            if needed <= 1e-8:
+                line.status = 'Closed'
+            checked(line._Save())
+        po.orderValue = sum(number_or_zero(r[0]) for r in query('SELECT value FROM SC_Data.PurchaseOrderLine WHERE purchaseOrderId=?', action['po']))
+        if not query("SELECT uid FROM SC_Data.PurchaseOrderLine WHERE purchaseOrderId=? AND (status IS NULL OR status NOT IN ('Closed','Cancelled'))", action['po']):
+            po.orderStatus = 'Closed'
+    checked(po._Save())
