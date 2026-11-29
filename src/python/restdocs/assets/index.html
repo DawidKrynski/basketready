@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>RESTDocs - API explorer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="assets/swagger-ui.css">
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/swagger-ui-bundle.js"></script>
+  <script defer src="assets/app.js"></script>
+</head>
+<body>
+  <header>
+    <div><h1>RESTDocs</h1><p>Explore the APIs running in this namespace.</p></div>
+    <div class="picker"><label for="application">Web application</label><select id="application"></select></div>
+  </header>
+  <main>
+    <div class="context"><p id="status" role="status">Reading the application registry...</p><a id="download" hidden>OpenAPI JSON</a></div>
+    <p class="help">Routes come from compiled classes. Use Authorize for Basic authentication, or your existing session. Try it out sends a real request to the selected application.</p>
+    <details id="warnings" hidden><summary>Documentation notes</summary><ul></ul></details>
+    <div id="swagger-ui"></div>
+  </main>
+</body>
+</html>

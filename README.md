@@ -102,6 +102,10 @@ does not synchronize custom cubes.
 
 ## Endpoints and verification
 
+[Interactive API documentation](docs/api-docs.md) provides a local Swagger UI
+and automatically generates OpenAPI from compiled REST routes, including newly
+added routes. Install with `bash scripts/install-docs.sh` after setup.
+
 - `GET /api/basketready/v1/lots/next?item=PART004&asOf=2026-12-11&minDays=21&location=LOC-WARE-001`
 - `GET /api/basketready/v1/lots?item=PART004`
 - `GET /api/basketready/v1/summary`
