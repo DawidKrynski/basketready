@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = os.environ.get("BR_BASE_URL", "http://127.0.0.1:52783")
+BASE = os.environ.get("BR_BASE_URL", "http://127.0.0.1:52773")
 USER = os.environ.get("BR_SCO_USERNAME", "SuperUser")
 PASSWORD = os.environ.get("BR_SCO_PASSWORD", "SYS")
 AUTH = "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
