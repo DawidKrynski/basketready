@@ -5,3 +5,6 @@ substitutionPerUnit,0.1,USD per alternate unit; label and assortment approval es
 handlingPerUnit,0.02,USD per inspected unit; warehouse handling estimate.
 inboundShelfDays,90,Days of shelf life at receipt; inbound expiry is absent in source.
 expediteLeadDays,1,One day for expedited receipt; estimate requires supplier confirmation.
+promotionRecovery,0.5,Fraction of component purchase cost recovered by an accepted short-dated promotion.
+donationDeduction,0.1,Assumed economic benefit as fraction of cost; eligibility requires human review.
+disposalPerUnit,0.02,USD per donated unit of avoided disposal cost.

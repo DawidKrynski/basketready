@@ -14,7 +14,6 @@ The default 70% RH limit is a configurable operational assumption: hard candy
 and candy canes can absorb moisture and become sticky in humid storage.
 It is not a food safety or manufacturer storage specification.
 
-
 ## Synthetic packing extensions
 
 These CSVs are invented operational assumptions, not additional CrunchCo facts.
@@ -37,3 +36,16 @@ PackLotZone, PackComponent, PackAssumption and PackExpedite are created through
 `/api/SC/scmodel/v1/objects`. Custom objects keep operational metadata separate
 from shipped classes and use the verified native model API. PackExpedite stores
 an explicit PO-linked expedite flag and confirmed planning arrival date.
+
+## Waste and buying assumptions
+
+`promotionRecovery=0.50` and `donationDeduction=0.10` are fractions of weighted
+purchase cost, not product selling price. `disposalPerUnit=0.02` estimates avoided
+disposal for donated units. Existing `handlingPerUnit=0.02` also applies to
+promotion/donation. Expired and humidity-held units cannot recover promotion or
+donation value. These assumptions require local commercial/eligibility checks.
+
+`PackDisposition` is an append-only native SCO custom record linking lot, quantity,
+disposition and decision UID. Packing and lot APIs subtract these records; raw
+source inventory quantity is retained for audit. PO decisions amend native fields
+and persist the planning policy/decision receipt. See [the model](../../docs/engine.md).

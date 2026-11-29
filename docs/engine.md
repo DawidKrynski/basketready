@@ -1,68 +1,70 @@
-# Packing decisions
+# The Monday model
 
-Sam can see a shared packing plan, inspect a native SCO Issue, choose a costed
-option and get a lot-level pick list. The planner allocates whole baskets across
-all products, so the same cookies cannot satisfy two different orders. The
-business date is BasketReady.Clock; the default is December 11, 2026.
+The snapshot is **2026-12-11**; planning starts **2026-12-14**. Both dates are
+configurable through `Clock.SnapshotDate()` and `Clock.Today()`. `asOf` changes
+only the requested plan. The default plan spans today plus seven days; the
+headline week spans seven dates. Waste and buying look through **2027-01-31**.
 
-Open basket demand is ordered quantity less actually shipped quantity. Requested
-line ship date, requested order ship date, then committed order ship date decide
-inclusion. Overdue lines remain demand. Allocation uses overdue first, due day,
-highest order value, then stable ids. Components use FEFO, including timestamps.
-Missing expiration, nonpositive availability, expiry within 21 days (including
-exactly day 21), and humidity holds exclude a lot. Multi-component baskets are
-allocated atomically. Already reserved complete baskets count as committed;
-they are not consumed twice and are not presented as actual shipments.
+Demand combines unshipped open sales lines and `SC_Data.DemandPlan`. Within each
+product/location/bucket, subtract orders from forecast, floor at zero, then spread
+the remainder evenly across bucket days. Only days inside the horizon count.
+Real orders have priority and whole baskets; forecast uses fractional expected
+baskets and never creates reservations or shipments. All CrunchCo sales originate
+at its single warehouse. Real basket value is line value/quantity; forecast value
+uses quantity-weighted sales-line prices. These are sales values, not margins.
 
-The horizon includes today and its final day. The engine walks each day, consumes
-shared stock and only then adds later feasible baskets. A lot that expires while
-waiting for another component cannot be used. Open inbound is remaining PO
-quantity, subtracting actual receipts and avoiding double counting shipment lines.
-ETA plus the ceiling of observed average positive supplier delay sets arrival.
-This uses the same delivered-line/due-date calculation as BRSupplierDelivery;
-unknown history adds zero delay. Inbound shelf life is an explicit 90-day
-assumption because source receipts have no expiration date. Expected receipts
-are planning supply, not inventory rows, and cannot appear on today's pick list.
+Shared FEFO allocates every basket's components atomically. Eligibility requires
+`expiration day - packing day > 21`: day 21, unknown expiry and humidity holds
+are excluded. Risk-adjusted inbound is ETA plus rounded-up mean positive supplier
+delay; arrivals on/before the plan date count as planning supply, never physical
+picks. Assumed inbound life is **90 days from modeled receipt**, since receipt
+expiry is missing. Overdue expected receipts are modeled as arriving today.
 
-Dock and ambient moisture-sensitive lots are held from the first replay humidity
-breach until inspection and dry-room handling. Future weather does not exclude
-stock packed before that day. The weather is synthetic and an outdoor proxy,
-not a warehouse sensor or food-safety determination. Native humidity Issues are
-reused alongside deterministic component Issues. Their impacts overlap: do not
-sum blocker values. The total at risk is unallocated basket sales value at the
-horizon, not gross margin, damages, or a promise of on-time delivery.
+Waste projection consumes daily demand, placing overdue orders on day one and
+crediting reserved baskets once. Remaining units become unusable on
+`expiration day - 21`; only losses inside the horizon count. Cost is
+`SUM(PO line value)/SUM(PO line quantity)` across open and historical positive
+quantities with known value, in USD. Unknown-cost units are separate. Options:
 
-Options re-run the full shared allocation. Saved value is the difference in total
-at-risk value; saved baskets can be negative for a re-sequence. The recommendation
-maximizes recovered revenue less estimated action cost. Keeping the due-date
-sequence is a zero-cost, zero-recovery alternative. An expedite changes a native
-PO-linked PackExpedite record. An alternate creates an explicit policy from native
-BOM rows. Inspection releases holds and moves lot metadata to the dry room.
-Costs and receipt assumptions are configurable SC_Data.PackAssumption rows;
-[data/extensions](../data/extensions/README.md) explains all synthetic inputs.
+- A: pull up to six days of demand forward with a persistent component priority;
+  report the reduction in total inventory loss, including other ingredients.
+- B: short-dated promotion recovers **50% of cost**, less **$0.02/unit** handling.
+- C: donation recovers an assumed **10% of cost** plus **$0.02/unit** avoided
+  disposal, less handling. Eligibility and deduction value require human review.
+- D: write off, with zero recovery. Expired/held food has no promotion/donation
+  recovery. B/C/D append native `PackDisposition` records; packing and lot APIs
+  subtract them while retaining raw inventory history.
 
-Each Issue has a real BPL analysis and Ens workflow. API decisions persist a
-pending request, then submit SCO completeissueworkflow. The resumed BPL checks
-the input hash again and commits policies, reservations, native quantityReserved,
-and completion together. A failed transaction leaves stock unchanged. The HTTP
-caller waits for the committed result. A transport timeout returns 503 and an
-identical retry reconciles the durable request. Replay receipts are keyed by issue, option
-and input version and survive later decisions. A recurring shortage reopens the
-same native Issue. Other versions get 409. External writers must honor ordinary
-IRIS object locking; the application serializes its own refreshes and decisions.
+Buying covers potential component demand even if another ingredient is short,
+using eligible on-hand then earlier inbound. Excess is against **known demand**;
+post-January demand is unknown. A postpones to first need or February 1, preserving
+later receipt dates; it sets native requested dates and records accepted modeled
+arrival. B reduces native quantities/value and closes fully reduced lines. A/B
+set `changeOrderDate`; C records review while leaving exposure visible. No supplier
+cancellation fee is assumed. Deferred cash is not profit; saved cash and avoided
+expiry loss overlap. With 90-day receipt life, most future expiry is outside the
+horizon and cannot honestly be called proven waste.
 
-Simulation uses an immutable pre-decision snapshot captured during setup. Both
-policies start with the same stock and demand. Each day receives supply once,
-allocates up to seven days ahead, consumes physical units and ships only complete
-orders. Recommended policy repeatedly re-evaluates positive-net options; it does
-not add overlapping savings. A completed order counts once, on its completion
-day. A late or still-incomplete order loses its entire sales value in this
-holiday-window model, including its partial packs. Unfinished orders are counted
-once on the last day. Costs are separate; netValue subtracts decisionCost from
-on-time sales. These are deterministic planning scenarios, not a sales forecast.
+Shortage options re-run shared allocation. Expedite assumes **$75/PO + $0.15/unit**
+and **one-day** lead time; native alternate approval **$0.10/unit**; inspection
+**$0.02/unit**. Humidity release requires inspection: outdoor replay is a proxy.
+All rates are insert-only `PackAssumption` settings. Recommendations maximize
+estimated net value. Headline risk adds unallocated sales value and inventory
+loss, keeping purchase cash separate. Decision impacts overlap; do not sum them.
 
-Limits: one warehouse, no labor/capacity constraint, whole baskets, no transfer
-lead times, no partial-order shipment credit, and no physical receipt generated
-by an expedite. Supplier acceptance and inspection are human assertions at the
-point of decision. The default 7-day plan need not have five distinct component
-blockers; no extra shortage is fabricated to fill a ranking.
+Native Issues, BPL scenarios and workflow guard every decision with an input hash.
+Native effects, physical real-order reservations and replay receipts commit
+atomically. `Setup.Run()` imports once and preserves operations;
+`Setup.ResetDemo()` explicitly restores fixtures and the frozen baseline. Normal
+refresh precomputes the default plan; changed inputs invalidate its hash. A new
+context may need a cold calculation. See [the API](api-contract.md) for errors.
+
+Setup precomputes both December 14-January 31 simulations from the same frozen
+snapshot, avoiding a long HTTP request; their cache follows the baseline hash. Recommended
+re-evaluates waste/buying after each earlier choice, then positive-net shortage
+actions daily. Supply is received/consumed once. Only complete real orders earn
+on-time sales; late/incomplete orders lose their entire sales value. Totals show
+purchase cash, recovery, disposed cost, expiry loss and action costs separately.
+`netValue = on-time sales + recovery - action costs - expiry loss - disposed cost`:
+a scenario comparison, **not accounting profit**. Cash savings remain separate.
+No labor limits, transfers, partial-order revenue or later demand are assumed.

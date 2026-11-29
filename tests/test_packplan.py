@@ -67,7 +67,7 @@ def test_hold_and_release_have_honest_saved_value():
     d=fixture();d['lots'][0]['holds']=[{'from':'2026-12-10'}]
     p=plan(d,'2026-12-11')
     assert p['totals']['basketsPackableNow']==0
-    assert p['blockers'][0]['type']=='humidity-hold'
+    assert p['blockers'][0]['type']=='shortage'
     opt=next(o for o in p['blockers'][0]['options'] if o['_action']['kind']=='release')
     assert opt['savedBaskets']==2 and opt['savedValue']==20 and opt['costImpact']==.1
     assert plan(apply_action(d,opt['_action'],'2026-12-11'),'2026-12-11')['totals']['valueAtRisk']==20

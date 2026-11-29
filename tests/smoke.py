@@ -81,7 +81,7 @@ while True:
             raise
         time.sleep(2)
 
-assert summary["asOf"] == "2026-12-11", summary["asOf"]
+assert summary["asOf"] == "2026-12-14", summary["asOf"]
 call("/api/basketready/v1/lots?item=PART004", expected=401, auth=False, raw=True)
 definitions = call("/api/SC/scbi/v1/kpi/definitions")
 assert len({k["name"] for k in definitions if k["name"].startswith("BR_")}) == 6
@@ -131,11 +131,11 @@ for item in ("PART004", "PART005", "PART006"):
     assert selected["lot"]["daysLeft"] > 21 and selected["lot"]["available"] > 0
     direct = sql(f"""SELECT TOP 1 uid,quantity-COALESCE(quantityReserved,0) AS available FROM SC_Data.ProductInventory
                     WHERE productId='{item}' AND quantity-COALESCE(quantityReserved,0)>0
-                    AND CAST(expirationDate AS DATE)>TO_DATE('2027-01-01','YYYY-MM-DD')
+                    AND CAST(expirationDate AS DATE)>TO_DATE('2027-01-04','YYYY-MM-DD')
                     ORDER BY expirationDate,uid""")
     assert direct[0]["uid"] == selected["lot"]["uid"], (direct, selected)
     assert direct[0]["available"] == selected["lot"]["available"]
-    filtered = call("/api/basketready/v1/lots/next?" + urlencode({"item": item, "asOf": "2026-12-11", "minDays": 21, "location": "LOC-WARE-001"}))
+    filtered = call("/api/basketready/v1/lots/next?" + urlencode({"item": item, "asOf": "2026-12-14", "minDays": 21, "location": "LOC-WARE-001"}))
     assert filtered["lot"] == selected["lot"]
     print(f"Next lot {item}: {selected['lot']['uid']} expires {selected['lot']['expirationDate']}, available {selected['lot']['available']}")
 for suffix in ("", "?item=unknown", "?item=PART004&asOf=bad", "?item=PART004&asOf=2026-12-11oops",
@@ -145,16 +145,30 @@ for suffix in ("", "?item=unknown", "?item=PART004&asOf=bad", "?item=PART004&asO
 assert call("/api/basketready/v1/lots/next?item=PART004&asOf=2099-01-01", expected=404)["lot"] is None
 assert call("/api/basketready/v1/lots/next?item=PART004&location=LOC-CUST-1", expected=404)["message"]
 
+snapshot_stock = sql("""SELECT SUM(quantity) AS total,
+ SUM(CASE WHEN CAST(expirationDate AS DATE)<=TO_DATE('2027-01-01','YYYY-MM-DD') THEN quantity ELSE 0 END) AS expiring,
+ SUM(CASE WHEN CAST(expirationDate AS DATE)<TO_DATE('2026-12-11','YYYY-MM-DD') THEN quantity ELSE 0 END) AS expired
+ FROM SC_Data.ProductInventory""")[0]
+assert snapshot_stock == {'total':122783, 'expiring':69660, 'expired':5091}, snapshot_stock
+open_po = sql("""SELECT SUM(l.quantity) AS units,SUM(l.value) AS value FROM SC_Data.PurchaseOrderLine l
+ JOIN SC_Data.PurchaseOrder p ON p.uid=l.purchaseOrderId WHERE p.orderStatus='Open'
+ AND (l.status IS NULL OR l.status NOT IN ('Closed','Cancelled'))""")[0]
+print('Snapshot SQL stock: ' + json.dumps(snapshot_stock) + '; open PO: ' + json.dumps(open_po))
+assert open_po == {'units':81190, 'value':465955}, open_po
+for suffix, status in [('summary?asOf=bad',400),('summary?asOf=2099-01-01',400),('missing/path',404)]:
+    error = call('/api/basketready/v1/'+suffix, expected=status)
+    assert error['error'] and error['message']
+
 # All remaining KPI values, independently checked where source data exists.
 expiring = values("BR_ExpiringInventoryPct")[0]
 inventory = sql("""SELECT SUM(CASE WHEN quantity>0 THEN quantity ELSE 0 END) AS total,
-                  SUM(CASE WHEN quantity>0 AND CAST(expirationDate AS DATE)<=TO_DATE('2027-01-01','YYYY-MM-DD')
+                  SUM(CASE WHEN quantity>0 AND CAST(expirationDate AS DATE)<=TO_DATE('2027-01-04','YYYY-MM-DD')
                   THEN quantity ELSE 0 END) AS expiring FROM SC_Data.ProductInventory""")[0]
 assert expiring["details"]["rawValue"] == inventory["expiring"]
 assert expiring["details"]["baseValue"] == inventory["total"]
 late = values("BR_LateSalesOrders")[0]["value"]
 late_sql = scalar("""SELECT COUNT(*) FROM SC_Data.SalesOrder o WHERE
- (o.orderStatus='Open' AND CAST(COALESCE(o.committedShipDate,o.requestedShipDate) AS DATE)<TO_DATE('2026-12-11','YYYY-MM-DD'))
+ (o.orderStatus='Open' AND CAST(COALESCE(o.committedShipDate,o.requestedShipDate) AS DATE)<TO_DATE('2026-12-14','YYYY-MM-DD'))
  OR EXISTS (SELECT 1 FROM SC_Data.SalesShipmentLine l JOIN SC_Data.SalesShipment s ON s.uid=l.salesShipmentId
  WHERE l.salesOrderId=o.uid AND CAST(s.actualShipDate AS DATE)>CAST(COALESCE(o.committedShipDate,o.requestedShipDate) AS DATE))""")
 assert late == late_sql, (late, late_sql)
@@ -163,7 +177,7 @@ assert abs(sum(v["value"] for v in revenue) - scalar("SELECT SUM(value) FROM SC_
 assert values("BR_HumidityHigh")[0]["value"] == 92
 current = values("BR_CurrentHumidity")[0]["value"]
 current_sql = scalar("""SELECT TOP 1 humidityPct FROM SC_Data.WarehouseWeather WHERE locationId='LOC-WARE-001'
- AND observedAt<TO_TIMESTAMP('2026-12-12 00:00:00','YYYY-MM-DD HH24:MI:SS') ORDER BY observedAt DESC,uid""")
+ AND observedAt<TO_TIMESTAMP('2026-12-15 00:00:00','YYYY-MM-DD HH24:MI:SS') ORDER BY observedAt DESC,uid""")
 assert current == current_sql, (current, current_sql)
 print(f"KPIs: expiring {inventory['expiring']}/{inventory['total']} ({expiring['value']}% SCO), late sales orders {late}, booked revenue {sum(v['value'] for v in revenue):.2f}, humidity peak 92%, current {current}%")
 
