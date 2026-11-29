@@ -210,3 +210,9 @@ This is an evidence checklist, not a claim that points have been awarded.
 - **IPM or source mount removed:** the package copies source and data into the
   instance's manager directory. Do not uninstall it from a live demo: removing
   files does not roll back SCO data, tasks or web applications.
+
+## API documentation
+
+[Interactive API documentation](docs/api-docs.md) serves a local Swagger UI at
+`/api/docs/` and generates OpenAPI from the compiled REST routes, so new routes
+appear without editing a spec file (Community Idea DPI-I-767).

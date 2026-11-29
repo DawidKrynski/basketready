@@ -1,0 +1,18 @@
+:root { color-scheme: light; font-family: system-ui, sans-serif; color: #20312e; background: #fafbf9; }
+body { margin: 0; }
+header { padding: 24px 36px; border-bottom: 3px solid #237060; background: #eef3ed; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+h1 { font-size: 27px; margin: 0 0 6px; letter-spacing: -.6px; }
+header p { margin: 0; color: #50645d; }
+.picker { display: grid; gap: 6px; min-width: 280px; }
+label { font-size: 13px; font-weight: 650; }
+select { padding: 10px; border: 1px solid #859a91; border-radius: 4px; background: white; max-width: 100%; }
+main { max-width: 1400px; margin: auto; padding: 14px 24px 40px; }
+.context { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
+.context p { font-size: 14px; font-weight: 600; }
+a { color: #19654f; }
+.help { font-size: 14px; color: #50645d; line-height: 1.6; margin-top: 2px; }
+details { padding: 12px; background: #fff4d9; margin: 12px 0; }
+.swagger-ui .info { margin: 25px 0; }
+.swagger-ui .info .title { font-size: 28px; }
+.swagger-ui .scheme-container { background: transparent; box-shadow: none; padding: 10px 0; }
+@media (max-width: 700px) { header { align-items: stretch; flex-direction: column; padding: 20px; } main { padding: 12px; } .picker { min-width: 0; } }

@@ -23,6 +23,8 @@ ClassMethod Run(appDir As %String) As %Status
         set sc=##class(BasketReady.Install.Runtime).Run(appDir)
         if $system.Status.IsError(sc) { throw ##class(%Exception.StatusException).CreateFromStatus(sc) }
         set sc=##class(BasketReady.Install.WebUI).Install(appDir)
+        if $system.Status.IsError(sc) { throw ##class(%Exception.StatusException).CreateFromStatus(sc) }
+        set sc=##class(BasketReady.Install.Docs).Run(appDir)
         if sc { set ^BasketReady("ready")=1 }
     } catch ex { set sc=ex.AsStatus() }
     lock -^BasketReady("refreshLock")
