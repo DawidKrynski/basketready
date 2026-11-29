@@ -57,7 +57,7 @@ Answers Sam's Monday question: how many baskets of each type can be packed today
 
 Rules:
 - `basketsDue`: open sales order line quantity (ordered minus shipped) of basket products whose requested (or committed) ship date is on or before `asOf + horizonDays`, including overdue lines.
-- A component lot is eligible for packing on day D if it is not expired, has at least 21 days of shelf life left on D, has available quantity (quantity minus quantityReserved), and is not on humidity hold.
+- A component lot is eligible for packing on day D if it is not expired, has more than 21 days of shelf life left on D (day 21 is excluded), has available quantity (quantity minus quantityReserved), and is not on humidity hold.
 - Allocation is FEFO per component and by order priority (overdue first, then earliest requested ship date, then highest order value) across all basket types that share a component.
 - Inbound stock counts from its risk adjusted arrival date: ETA plus the supplier's observed average delay (from the Task 1 cube), never earlier than ETA.
 - `planVersion` is a stable hash of the inputs (inventory incl. reservations, open order lines, open inbound, holds, asOf, horizon). It changes whenever any input changes.
@@ -92,3 +92,34 @@ Query: `from` (default asOf), `to` (default 2026-12-24), `policy` = `none` | `re
 ## Errors
 
 Always JSON: `{"error": "<code>", "message": "<human text>"}` with the proper HTTP status.
+
+
+## Engine clarifications
+
+- The horizon includes both endpoints and accepts integers 0..31. Missing ship
+  dates cannot be scheduled and are excluded. Only actual shipped quantities
+  reduce open demand. `ordersPackable` means all included lines allocated in the
+  horizon; `valueAtRisk` is unallocated sales value, not an on-time guarantee.
+- `packableNow` includes complete baskets already committed by application
+  reservations. Pick lists include those reservations and additional unreserved
+  physical picks, but never expected receipt pseudo-lots.
+- Component and reused native humidity blockers overlap. Do not sum their values.
+  Humidity blockers can also carry `relatedComponentIds`. Closed blockers may
+  disappear when they no longer constrain demand. `type` can be
+  `component-shortage`, `late-inbound`, or `humidity-hold`.
+- Option savings come from re-running shared allocation; a re-sequence may have
+  negative `savedBaskets` or `savedValue`. A zero-cost option can retain the
+  current due-date sequence. At most one expedite PO is offered per blocker,
+  selected by net recovered value.
+- Decisions use the date/horizon of the last evaluated blocker. A different
+  client's context can invalidate that version. Native workflow startup can
+  return 409 `workflow-not-ready`; another pending decision returns 409
+  `decision-in-progress`. Recurring shortages reopen the same Issue; earlier
+  decision receipts remain replayable after a later decision. A workflow transport timeout returns 503
+  `workflow-submit-pending` or `decision-pending`; retry the identical request.
+- Simulation accepts dates only in 2026-12-11..2026-12-24. It uses a frozen initial
+  snapshot, so real decisions do not contaminate the comparison. Totals add
+  `decisionCost` and `netValue`. Daily late counts count completed late orders
+  and, on the final day, still incomplete orders, each only once. Lost value is
+  whole-order sales value for those orders, not merely unfilled components.
+  See [the model](engine.md) for assumptions and limits.

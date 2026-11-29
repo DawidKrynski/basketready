@@ -207,7 +207,7 @@ for issue in found:
 
 # The running demo is test data. Complete one real native workflow, once.
 pending = [row for row in found if row["status"] == "workflow"]
-if not any(row["status"] == "closed" for row in found):
+if not any(row["status"] == "closed" for row in found) and pending[0].get("processName") != "BasketReady.Process.BlockerAnalysis":
     issue = pending[0]
     call("/api/SC/scbi/v1/completeissueworkflow/" + issue["uid"],
          {"comment": "Dry-zone handling and inspection selected in runtime acceptance.", "selectedOption": "A"})
@@ -228,4 +228,7 @@ assert counts()["Issue"] == 2, issues()
 if os.environ.get("BR_VERIFY_LIVE") == "1":
     result = run_os('set payload=##class(BasketReady.Weather.Source).Fetch("live","LOC-WARE-001",0)\nset rows=##class(%DynamicArray).%FromJSON(payload)\nwrite !,"LIVE_HOURS=",rows.%Size(),!\nwrite "SMOKE_OK=",(rows.%Size()>0),!')
     print(next(line for line in result.splitlines() if line.startswith("LIVE_HOURS=")))
+# Packing endpoints and atomic decision, using the same real SCO stack.
+from smoke_engine import verify_engine
+verify_engine(call, sql, scalar, run_os)
 print("All runtime smoke checks passed.")

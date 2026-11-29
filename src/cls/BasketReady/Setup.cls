@@ -19,6 +19,7 @@ ClassMethod Run(appDir As %String) As %Status
         if $system.Status.IsError(sc) { throw ##class(%Exception.StatusException).CreateFromStatus(sc) }
         set sc=##class(BasketReady.Data.Loader).LoadDir(appDir_"/data/crunchco")
         if $system.Status.IsError(sc) { throw ##class(%Exception.StatusException).CreateFromStatus(sc) }
+        do ..Extensions(appDir)
         set sc=##class(BasketReady.Install.Runtime).Run(appDir)
         if sc { set ^BasketReady("ready")=1 }
     } catch ex { set sc=ex.AsStatus() }
@@ -35,6 +36,13 @@ ClassMethod Objects(appDir As %String) As %Status [ Language = python ]
         sys.path.insert(0, python_dir)
     from basketready.install import create_objects
     create_objects()
+    from basketready.extensions import create_objects as create_pack_objects
+    create_pack_objects()
     return 1
+}
+ClassMethod Extensions(appDir As %String) [ Language = python ]
+{
+    from basketready.extensions import load
+    load(str(appDir) + "/data/extensions")
 }
 }

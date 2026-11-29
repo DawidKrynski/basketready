@@ -1,0 +1,7 @@
+uid,value,rationale
+expediteFixed,75,USD per expedited purchase order; local carrier dispatch estimate.
+expeditePerUnit,0.15,USD per remaining PO unit; extra freight estimate.
+substitutionPerUnit,0.1,USD per alternate unit; label and assortment approval estimate.
+handlingPerUnit,0.02,USD per inspected unit; warehouse handling estimate.
+inboundShelfDays,90,Days of shelf life at receipt; inbound expiry is absent in source.
+expediteLeadDays,1,One day for expedited receipt; estimate requires supplier confirmation.

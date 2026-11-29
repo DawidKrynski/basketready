@@ -17,7 +17,7 @@ ClassMethod Run() As %Status
     set sc=membership.%Save()
     if $system.Status.IsError(sc) { quit sc }
     set production=##class(Ens.Config.Production).%OpenId("SC.Core.BP.SCDefaultProduction")
-    for name="BasketReady Sam","BasketReady.Process.HumidityAnalysis","BasketReady.Weather.Process","BasketReady.Weather.Service" {
+    for name="BasketReady Sam","BasketReady.Process.BlockerAnalysis","BasketReady.Process.HumidityAnalysis","BasketReady.Weather.Process","BasketReady.Weather.Service" {
         set item=""
         for i=1:1:production.Items.Count() {
             if production.Items.GetAt(i).Name=name { set item=production.Items.GetAt(i) quit }

@@ -94,11 +94,19 @@ def refresh():
     node = iris.gref("^BasketReady")
     node["cubeRevision"] = int(node["cubeRevision"] or 0) + 1
     for cube in ("BRSupplierDelivery", "BRInventory", "BRSalesOrders", "BRHumidityDay", "BRWeather", "SalesOrderLineCube"):
-        status = iris.cls("%DeepSee.Utils")._BuildCube(cube, 0, 0)
-        if iris.cls("%SYSTEM.Status").IsError(status):
-            raise RuntimeError(iris.cls("%SYSTEM.Status").GetErrorText(status))
+        for attempt in range(6):
+            status = iris.cls("%DeepSee.Utils")._BuildCube(cube, 0, 0)
+            if not iris.cls("%SYSTEM.Status").IsError(status):
+                break
+            error = str(iris.cls("%SYSTEM.Status").GetErrorText(status))
+            # SCO's own minute task can briefly own a predefined cube build lock.
+            if "Unable to obtain the lock on cube" not in error or attempt == 5:
+                raise RuntimeError(error)
+            time.sleep(1)
     result = api("/api/SC/scbi/v1/kpiissues", {"kpi": "BR_HumidityHigh"})
     print("BasketReady humidity evaluation: " + json.dumps(result), flush=True)
+    from .packservice import refresh as refresh_pack
+    refresh_pack()
     # Native framework tasks do not block waiting for Sam's workflow choice.
     for task in ("SC.Core.Tasks.AnalyzeAllNewIssues", "SC.Core.Tasks.CheckIssueAnalysisStatus"):
         status = iris.cls(task)._New().OnTask()
@@ -126,5 +134,26 @@ def install(app_dir):
     status = iris.cls("BasketReady.Install.System").Tasks()
     if iris.cls("%SYSTEM.Status").IsError(status):
         raise RuntimeError(iris.cls("%SYSTEM.Status").GetErrorText(status))
+    from .packservice import save
+    from .packdata import snapshot
+    from .runtime import query, today
+    if not query("SELECT uid FROM BasketReady_Data.Scenario WHERE uid='initial'"):
+        save('BasketReady.Data.Scenario', 'initial', payload=json.dumps(snapshot(today())))
+    # Do not publish readiness until newly-created packing analyses have real workflows.
+    from .runtime import query
+    deadline = time.monotonic() + 180
+    while True:
+        status = iris.cls("BasketReady.Pack.Bridge").Pump()
+        if iris.cls("%SYSTEM.Status").IsError(status):
+            raise RuntimeError(iris.cls("%SYSTEM.Status").GetErrorText(status))
+        status = iris.cls("SC.Core.Tasks.CheckIssueAnalysisStatus")._New().OnTask()
+        if iris.cls("%SYSTEM.Status").IsError(status):
+            raise RuntimeError(iris.cls("%SYSTEM.Status").GetErrorText(status))
+        waiting = query("SELECT uid,status FROM SC_Data.Issue WHERE processName='BasketReady.Process.BlockerAnalysis' AND status NOT IN ('workflow','closed')")
+        if not waiting:
+            break
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Packing analyses did not reach workflow: " + str(waiting))
+        time.sleep(.5)
     print("BasketReady setup complete. Business date: " + str(iris.cls("BasketReady.Clock").ISO()), flush=True)
     print("Dashboard: http://127.0.0.1:52773/csp/basketready/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=BasketReady/Warehouse.dashboard", flush=True)

@@ -1,0 +1,107 @@
+"""Bounded SQL reads of the native SCO model, normalized for the pure planner."""
+from collections import defaultdict
+from datetime import timedelta
+import json
+from .logic import day, delivery
+from .runtime import query
+
+
+def records(sql, fields, *args):
+    return [dict(zip(fields.split(), row)) for row in query(sql, *args)]
+
+
+def number(value):
+    return float(value or 0)
+
+
+def snapshot(as_of):
+    stamp = day(as_of)
+    names = dict(query('SELECT uid,name FROM SC_Data.Product'))
+    bom = records('SELECT productId,itemId,quantity,isAlternate,substituteFor FROM SC_Data.BOM',
+                  'basket component qty alternate substituteFor')
+    for r in bom:
+        r['qty'], r['alternate'] = number(r['qty']), bool(r['alternate'])
+    basket_ids = {r['basket'] for r in bom}
+    shipped = dict(query('''SELECT l.salesOrderLineId,SUM(l.quantityShipped) FROM SC_Data.SalesShipmentLine l
+                           JOIN SC_Data.SalesShipment s ON s.uid=l.salesShipmentId
+                           WHERE s.actualShipDate IS NOT NULL AND CAST(s.actualShipDate AS DATE)<=?
+                           GROUP BY l.salesOrderLineId''', as_of))
+    orders = records('''SELECT l.uid,o.uid,l.productId,l.quantity,l.value,o.orderValue,
+                       COALESCE(l.requestedShipDate,o.requestedShipDate,o.committedShipDate),c.name
+                       FROM SC_Data.SalesOrderLine l JOIN SC_Data.SalesOrder o ON o.uid=l.salesOrderId
+                       LEFT JOIN SC_Data.Customer c ON c.uid=o.customerId
+                       WHERE o.orderStatus='Open' AND (l.status IS NULL OR l.status NOT IN ('Closed','Cancelled'))''',
+                     'uid orderId basket qty value orderValue due customer')
+    orders = [r for r in orders if r['basket'] in basket_ids and r['due']]
+    for r in orders:
+        original = number(r['qty'])
+        r['unitValue'] = number(r.pop('value')) / original if original else 0
+        r['qty'] = max(0, original - number(shipped.get(r['uid'])))
+        r['orderValue'] = number(r['orderValue'])
+        r['due'] = day(r['due']).isoformat()
+    zones = dict(query('SELECT lotUid,zone FROM SC_Data.PackLotZone'))
+    sensitive = {r[0] for r in query('SELECT productId FROM SC_Data.PackComponent WHERE humiditySensitive=1')}
+    humidity = records('''SELECT h.uid,h.locationId,h.day FROM SC_Data.HumidityDay h
+                          WHERE h.maxHumidityPct>=h.threshold''', 'uid location day')
+    humidity_issues = dict(query("SELECT impactedObjectId,uid FROM SC_Data.Issue WHERE triggerObjectId='BR_HumidityHigh'"))
+    holds = defaultdict(list)
+    for r in humidity:
+        dt = r['day']
+        if isinstance(dt, int):
+            from datetime import date
+            dt = date(1840, 12, 31) + timedelta(days=dt)
+        holds[r['location']].append(dict(from_=day(dt).isoformat(), issueUid=humidity_issues.get(r['uid'])))
+    lots = records('''SELECT uid,productId,quantity,quantityReserved,expirationDate,lotNumber,siteLocationId
+                      FROM SC_Data.ProductInventory''', 'uid component quantity reserved expiry lotNumber location')
+    for r in lots:
+        r['quantity'], r['reserved'] = number(r['quantity']), number(r['reserved'])
+        r['expiry'] = str(r['expiry']) if r['expiry'] else None
+        r['zone'] = zones.get(r['uid'], 'ambient')
+        # Holds persist until inspection. Dry room lots are protected.
+        r['holds'] = [dict(**{'from': h['from_']}, issueUid=h['issueUid']) for h in holds[r['location']]] if r['component'] in sensitive and r['zone'] != 'dry room' else []
+    shipments = records('''SELECT x.uid,x.purchaseOrderLineId,x.purchaseOrderId,x.productId,x.quantityShipped,
+                 s.supplierId,s.actualTimeOfArrival,s.estimatedTimeOfArrival,l.requestedDeliveryDate,
+                 p.requestedDeliveryDate,s.requestedTimeOfArrival,s.uid
+                 FROM SC_Data.SupplyShipmentLine x JOIN SC_Data.SupplyShipment s ON s.uid=x.supplyShipmentId
+                 LEFT JOIN SC_Data.PurchaseOrderLine l ON l.uid=x.purchaseOrderLineId
+                 LEFT JOIN SC_Data.PurchaseOrder p ON p.uid=x.purchaseOrderId''',
+                 'uid lineId po component qty supplier actual eta lineDue orderDue shipDue shipmentId')
+    received, pending, delays = defaultdict(float), defaultdict(list), defaultdict(list)
+    for r in shipments:
+        if r['actual'] and day(r['actual']) <= stamp:
+            received[r['lineId']] += number(r['qty'])
+            late = delivery(r['actual'], r['lineDue'], r['orderDue'], r['shipDue'])['daysLate']
+            if late is not None:
+                delays[r['supplier']].append(late)
+        elif not r['actual']:
+            pending[r['lineId']].append(r)
+    delay = {supplier: sum(values) / len(values) for supplier, values in delays.items()}
+    inbound = []
+    po_lines = records('''SELECT l.uid,l.purchaseOrderId,l.productId,l.quantity,p.supplierId,
+                         COALESCE(l.requestedDeliveryDate,p.requestedDeliveryDate)
+                         FROM SC_Data.PurchaseOrderLine l JOIN SC_Data.PurchaseOrder p ON p.uid=l.purchaseOrderId
+                         WHERE p.orderStatus='Open' AND (l.status IS NULL OR l.status NOT IN ('Closed','Cancelled'))''',
+                      'uid po component qty supplier due')
+    for r in po_lines:
+        remaining = max(0, number(r['qty']) - received[r['uid']])
+        for s in sorted(pending[r['uid']], key=lambda x:x['uid']):
+            qty = min(remaining, number(s['qty']))
+            eta = s['eta'] or s['shipDue'] or r['due']
+            if qty and eta:
+                inbound.append(dict(uid=s['uid'], po=r['po'], component=r['component'], qty=qty,
+                    eta=day(eta).isoformat(), delay=delay.get(r['supplier'], 0), supplier=r['supplier'], shipmentId=s['shipmentId']))
+                remaining -= qty
+        if remaining and r['due']:
+            inbound.append(dict(uid=r['uid'], po=r['po'], component=r['component'], qty=remaining,
+                eta=day(r['due']).isoformat(), delay=delay.get(r['supplier'], 0), supplier=r['supplier'], shipmentId=r['po']))
+    policies = [json.loads(r[0]) for r in query('SELECT payload FROM BasketReady_Data.Policy')]
+    for po, arrival in query('SELECT purchaseOrderId,arrivalDate FROM SC_Data.PackExpedite WHERE expedited=1'):
+        if isinstance(arrival, int):
+            from datetime import date
+            arrival = date(1840, 12, 31) + timedelta(days=arrival)
+        policies.append(dict(kind='expedite', po=po, arrival=day(arrival).isoformat()))
+    allocations = records('SELECT lineId,baskets,packDay FROM BasketReady_Data.Allocation', 'lineId baskets day')
+    for r in allocations:
+        r['baskets'] = number(r['baskets'])
+    return dict(names=names, bom=bom, orders=orders, lots=lots, inbound=inbound, policies=policies,
+                allocations=allocations, decisionVersions=[r[0] for r in query('SELECT uid FROM BasketReady_Data.DecisionReceipt')], assumptions={r[0]: number(r[1]) for r in query('SELECT uid,value FROM SC_Data.PackAssumption')})
