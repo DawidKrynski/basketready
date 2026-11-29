@@ -1,0 +1,124 @@
+{
+  "policy": "recommended",
+  "days": [
+    {
+      "date": "2026-12-11",
+      "basketsPacked": 4130,
+      "ordersShippedOnTime": 318,
+      "ordersLate": 3,
+      "valueShippedOnTime": 144818.45,
+      "valueLost": 710.35
+    },
+    {
+      "date": "2026-12-12",
+      "basketsPacked": 380,
+      "ordersShippedOnTime": 29,
+      "ordersLate": 3,
+      "valueShippedOnTime": 13324.7,
+      "valueLost": 710.35
+    },
+    {
+      "date": "2026-12-13",
+      "basketsPacked": 310,
+      "ordersShippedOnTime": 24,
+      "ordersLate": 3,
+      "valueShippedOnTime": 10870.15,
+      "valueLost": 710.35
+    },
+    {
+      "date": "2026-12-14",
+      "basketsPacked": 290,
+      "ordersShippedOnTime": 22,
+      "ordersLate": 3,
+      "valueShippedOnTime": 10168.85,
+      "valueLost": 710.35
+    },
+    {
+      "date": "2026-12-15",
+      "basketsPacked": 240,
+      "ordersShippedOnTime": 18,
+      "ordersLate": 3,
+      "valueShippedOnTime": 8415.6,
+      "valueLost": 710.35
+    },
+    {
+      "date": "2026-12-16",
+      "basketsPacked": 180,
+      "ordersShippedOnTime": 14,
+      "ordersLate": 3,
+      "valueShippedOnTime": 6311.7,
+      "valueLost": 710.35
+    },
+    {
+      "date": "2026-12-17",
+      "basketsPacked": 160,
+      "ordersShippedOnTime": 12,
+      "ordersLate": 3,
+      "valueShippedOnTime": 5610.4,
+      "valueLost": 710.35
+    },
+    {
+      "date": "2026-12-18",
+      "basketsPacked": 130,
+      "ordersShippedOnTime": 10,
+      "ordersLate": 3,
+      "valueShippedOnTime": 4558.45,
+      "valueLost": 710.35
+    },
+    {
+      "date": "2026-12-19",
+      "basketsPacked": 110,
+      "ordersShippedOnTime": 8,
+      "ordersLate": 3,
+      "valueShippedOnTime": 3857.15,
+      "valueLost": 710.35
+    },
+    {
+      "date": "2026-12-20",
+      "basketsPacked": 90,
+      "ordersShippedOnTime": 7,
+      "ordersLate": 3,
+      "valueShippedOnTime": 3155.85,
+      "valueLost": 710.35
+    },
+    {
+      "date": "2026-12-21",
+      "basketsPacked": 70,
+      "ordersShippedOnTime": 5,
+      "ordersLate": 3,
+      "valueShippedOnTime": 2454.55,
+      "valueLost": 710.35
+    },
+    {
+      "date": "2026-12-22",
+      "basketsPacked": 40,
+      "ordersShippedOnTime": 3,
+      "ordersLate": 3,
+      "valueShippedOnTime": 1402.6,
+      "valueLost": 710.35
+    },
+    {
+      "date": "2026-12-23",
+      "basketsPacked": 20,
+      "ordersShippedOnTime": 2,
+      "ordersLate": 3,
+      "valueShippedOnTime": 701.3,
+      "valueLost": 710.35
+    },
+    {
+      "date": "2026-12-24",
+      "basketsPacked": 0,
+      "ordersShippedOnTime": 0,
+      "ordersLate": 3,
+      "valueShippedOnTime": 0.0,
+      "valueLost": 710.35
+    }
+  ],
+  "totals": {
+    "basketsPacked": 6150,
+    "ordersShippedOnTime": 472,
+    "ordersLate": 42,
+    "valueShippedOnTime": 215649.75,
+    "valueLost": 9944.9
+  }
+}

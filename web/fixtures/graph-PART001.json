@@ -1,0 +1,84 @@
+{
+  "nodes": [
+    {
+      "id": "shipment",
+      "type": "shipment",
+      "label": "PO review / fresh stock",
+      "value": 320
+    },
+    {
+      "id": "PART001",
+      "type": "component",
+      "label": "Candy Canes (12 ct)",
+      "value": 320
+    },
+    {
+      "id": "PROD002",
+      "type": "basket",
+      "label": "Peppermint Lovers Basket",
+      "value": 220
+    },
+    {
+      "id": "orders-0",
+      "type": "order",
+      "label": "14 store orders",
+      "value": 14
+    },
+    {
+      "id": "PROD007",
+      "type": "basket",
+      "label": "Winter Wonderland Grand Basket",
+      "value": 240
+    },
+    {
+      "id": "orders-1",
+      "type": "order",
+      "label": "14 store orders",
+      "value": 14
+    },
+    {
+      "id": "value",
+      "type": "value",
+      "label": "$8,180.50 at risk",
+      "value": 8180.5
+    }
+  ],
+  "edges": [
+    {
+      "from": "shipment",
+      "to": "PART001",
+      "label": "Inbound stock"
+    },
+    {
+      "from": "PART001",
+      "to": "PROD002",
+      "label": "Required"
+    },
+    {
+      "from": "PROD002",
+      "to": "orders-0",
+      "label": "Cannot fill"
+    },
+    {
+      "from": "orders-0",
+      "to": "value",
+      "label": "At risk"
+    },
+    {
+      "from": "PART001",
+      "to": "PROD007",
+      "label": "Required"
+    },
+    {
+      "from": "PROD007",
+      "to": "orders-1",
+      "label": "Cannot fill"
+    },
+    {
+      "from": "orders-1",
+      "to": "value",
+      "label": "At risk"
+    }
+  ],
+  "valueAtRisk": 8180.5
+}

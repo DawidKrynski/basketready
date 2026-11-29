@@ -1,0 +1,71 @@
+{
+  "issueUid": "BR-BLK-PART004-20261211",
+  "status": "workflow",
+  "type": "component-shortage",
+  "title": "Gingerbread Cookies (10 ct) need attention",
+  "componentId": "PART004",
+  "affectedBaskets": [
+    "PROD001",
+    "PROD004",
+    "PROD008"
+  ],
+  "affectedOrders": 52,
+  "valueAtRisk": 14700,
+  "options": [
+    {
+      "option": "A",
+      "name": "Expedite Golden Oven delivery",
+      "description": "Bring 320 fresh packs forward to today; reserve stock for the earliest orders.",
+      "costImpact": 640,
+      "savedValue": 14700,
+      "savedBaskets": 320,
+      "recommended": true
+    },
+    {
+      "option": "B",
+      "name": "Split the Golden Oven delivery",
+      "description": "Bring a partial shipment forward and reserve it for the earliest store orders.",
+      "costImpact": 210,
+      "savedValue": 6100,
+      "savedBaskets": 130,
+      "recommended": false
+    },
+    {
+      "option": "C",
+      "name": "Prioritize earliest store deliveries",
+      "description": "Reserve available stock for overdue and higher-value orders.",
+      "costImpact": 0,
+      "savedValue": 3900,
+      "savedBaskets": 0,
+      "recommended": false
+    }
+  ],
+  "rootCause": "Golden Oven Bakery has 320 units inbound. Risk-adjusted arrival is Dec 16; packing needs them sooner.",
+  "impact": "52 store orders depend on this component. $14,700.00 is at risk across 3 basket types.",
+  "affectedOrderList": [
+    {
+      "orderId": "SO-REVIEW-PART004-1",
+      "customer": "Northside Market",
+      "basket": "Classic Holiday Cookie Basket",
+      "qty": 30,
+      "requestedShipDate": "2026-12-11",
+      "value": 1200
+    },
+    {
+      "orderId": "SO-REVIEW-PART004-2",
+      "customer": "Pine Street Stores",
+      "basket": "Gingerbread House Kit Basket",
+      "qty": 40,
+      "requestedShipDate": "2026-12-11",
+      "value": 1600
+    },
+    {
+      "orderId": "SO-REVIEW-PART004-3",
+      "customer": "Lakeside Grocery",
+      "basket": "Office Party Sharing Tray",
+      "qty": 50,
+      "requestedShipDate": "2026-12-11",
+      "value": 2000
+    }
+  ]
+}

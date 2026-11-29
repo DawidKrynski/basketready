@@ -1,0 +1,111 @@
+{
+  "nodes": [
+    {
+      "id": "shipment",
+      "type": "shipment",
+      "label": "PO review / fresh stock",
+      "value": 320
+    },
+    {
+      "id": "PART004",
+      "type": "component",
+      "label": "Gingerbread Cookies (10 ct)",
+      "value": 320
+    },
+    {
+      "id": "PROD001",
+      "type": "basket",
+      "label": "Classic Holiday Cookie Basket",
+      "value": 230
+    },
+    {
+      "id": "orders-0",
+      "type": "order",
+      "label": "18 store orders",
+      "value": 18
+    },
+    {
+      "id": "PROD004",
+      "type": "basket",
+      "label": "Gingerbread House Kit Basket",
+      "value": 210
+    },
+    {
+      "id": "orders-1",
+      "type": "order",
+      "label": "17 store orders",
+      "value": 17
+    },
+    {
+      "id": "PROD008",
+      "type": "basket",
+      "label": "Office Party Sharing Tray",
+      "value": 100
+    },
+    {
+      "id": "orders-2",
+      "type": "order",
+      "label": "17 store orders",
+      "value": 17
+    },
+    {
+      "id": "value",
+      "type": "value",
+      "label": "$14,700.00 at risk",
+      "value": 14700
+    }
+  ],
+  "edges": [
+    {
+      "from": "shipment",
+      "to": "PART004",
+      "label": "Inbound stock"
+    },
+    {
+      "from": "PART004",
+      "to": "PROD001",
+      "label": "Required"
+    },
+    {
+      "from": "PROD001",
+      "to": "orders-0",
+      "label": "Cannot fill"
+    },
+    {
+      "from": "orders-0",
+      "to": "value",
+      "label": "At risk"
+    },
+    {
+      "from": "PART004",
+      "to": "PROD004",
+      "label": "Required"
+    },
+    {
+      "from": "PROD004",
+      "to": "orders-1",
+      "label": "Cannot fill"
+    },
+    {
+      "from": "orders-1",
+      "to": "value",
+      "label": "At risk"
+    },
+    {
+      "from": "PART004",
+      "to": "PROD008",
+      "label": "Required"
+    },
+    {
+      "from": "PROD008",
+      "to": "orders-2",
+      "label": "Cannot fill"
+    },
+    {
+      "from": "orders-2",
+      "to": "value",
+      "label": "At risk"
+    }
+  ],
+  "valueAtRisk": 14700
+}

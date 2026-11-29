@@ -1,0 +1,20 @@
+{
+  "item": "PART004",
+  "asOf": "2026-12-11",
+  "minDays": 21,
+  "lot": {
+    "uid": "REVIEW-PART004",
+    "lotNumber": "GB-1208",
+    "locationId": "LOC-WARE-001",
+    "available": 1390,
+    "expirationDate": "2027-02-14",
+    "daysLeft": 65
+  },
+  "skipped": [
+    {
+      "uid": "REVIEW-PART004-OLD",
+      "expirationDate": "2026-12-28",
+      "reason": "expires within 21 days"
+    }
+  ]
+}

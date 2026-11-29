@@ -1,0 +1,84 @@
+{
+  "nodes": [
+    {
+      "id": "shipment",
+      "type": "shipment",
+      "label": "PO review / fresh stock",
+      "value": 320
+    },
+    {
+      "id": "PART015",
+      "type": "component",
+      "label": "Chocolate Covered Pretzels (8 oz)",
+      "value": 320
+    },
+    {
+      "id": "PROD003",
+      "type": "basket",
+      "label": "Chocolate Deluxe Basket",
+      "value": 230
+    },
+    {
+      "id": "orders-0",
+      "type": "order",
+      "label": "16 store orders",
+      "value": 16
+    },
+    {
+      "id": "PROD006",
+      "type": "basket",
+      "label": "Fireside Snack Box",
+      "value": 160
+    },
+    {
+      "id": "orders-1",
+      "type": "order",
+      "label": "15 store orders",
+      "value": 15
+    },
+    {
+      "id": "value",
+      "type": "value",
+      "label": "$8,370.00 at risk",
+      "value": 8370
+    }
+  ],
+  "edges": [
+    {
+      "from": "shipment",
+      "to": "PART015",
+      "label": "Inbound stock"
+    },
+    {
+      "from": "PART015",
+      "to": "PROD003",
+      "label": "Required"
+    },
+    {
+      "from": "PROD003",
+      "to": "orders-0",
+      "label": "Cannot fill"
+    },
+    {
+      "from": "orders-0",
+      "to": "value",
+      "label": "At risk"
+    },
+    {
+      "from": "PART015",
+      "to": "PROD006",
+      "label": "Required"
+    },
+    {
+      "from": "PROD006",
+      "to": "orders-1",
+      "label": "Cannot fill"
+    },
+    {
+      "from": "orders-1",
+      "to": "value",
+      "label": "At risk"
+    }
+  ],
+  "valueAtRisk": 8370
+}

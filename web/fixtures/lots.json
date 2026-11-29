@@ -1,0 +1,27 @@
+{
+  "item": "PART004",
+  "asOf": "2026-12-11",
+  "minDays": 21,
+  "lots": [
+    {
+      "uid": "REVIEW-PART004-OLD",
+      "lotNumber": "GB-1126",
+      "locationId": "LOC-WARE-001",
+      "available": 300,
+      "expirationDate": "2026-12-28",
+      "daysLeft": 17,
+      "eligible": false,
+      "reason": "expires within 21 days"
+    },
+    {
+      "uid": "REVIEW-PART004",
+      "lotNumber": "GB-1208",
+      "locationId": "LOC-WARE-001",
+      "available": 1390,
+      "expirationDate": "2027-02-14",
+      "daysLeft": 65,
+      "eligible": true,
+      "reason": null
+    }
+  ]
+}
