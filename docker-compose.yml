@@ -5,7 +5,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      - "${BR_BIND:-127.0.0.1}:1972:1972"
+      - "${BR_BIND:-127.0.0.1}:${BR_SUPERSERVER_PORT:-1972}:1972"
     volumes:
       - ./:/home/irisowner/basketready:ro
     environment:
@@ -20,7 +20,7 @@ services:
     depends_on:
       - sco
     ports:
-      - "${BR_BIND:-127.0.0.1}:52773:80"
+      - "${BR_BIND:-127.0.0.1}:${BR_WEB_PORT:-52773}:80"
     environment:
       - ISC_DATA_DIRECTORY=/webgateway-shared/durable
       - ISC_CSP_CONF_FILE=/webgateway-shared/CSP.conf
