@@ -1,120 +1,212 @@
 # BasketReady
 
-Native Supply Chain Orchestrator warehouse analytics, FEFO lot selection,
-weather integration, humidity issue workflows, and an IRIS BI dashboard.
+Warehouse analytics, next-expiring lot selection and humidity workflows on native InterSystems SCO.\
+For Sam at CrunchCo, deciding which stock to pack and which warehouse risks need attention.\
+Run `git clone`, `cd basketready`, then `docker compose up -d`; no API key is needed.
 
-## Run
+## Run with Docker (path A)
 
-`docker compose up -d` starts SCO CE 2026.1-1.7.3 and the web gateway.
-The local demo uses the image's SuperUser/SYS credentials. Set
-`BR_SCO_USERNAME` and `BR_SCO_PASSWORD` to match an already configured
-instance when changing them. The initializer disables forced password changes
-for the local demo users, loads CrunchCo, and installs all application objects.
+```bash
+git clone https://github.com/DawidKrynski/basketready.git
+cd basketready
+docker compose up -d
+```
 
-The mounted repository is read-only inside SCO. Recreating the containers
-discards their demo database and installs everything again. The repository's
-CSV and extension fixtures remain intact.
+The repository must be accessible to your GitHub account until its public release.
+Docker Engine/Desktop with Compose v2 or later is required. Images are downloaded
+on first use. Then wait for application readiness:
 
-- REST: `http://127.0.0.1:52773/api/basketready/v1/summary`
-- Dashboard: [BasketReady Warehouse](http://127.0.0.1:52773/csp/basketready/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=BasketReady/Warehouse.dashboard)
-- API and dashboard require password authentication.
-- The initializer prints its completion marker and dashboard URL.
-- Setup can be repeated: `##class(BasketReady.Setup).Run("/home/irisowner/basketready")` in namespace SC.
+```bash
+bash scripts/wait-ready.sh
+```
 
-## Business definitions
+Open [BasketReady Warehouse](http://127.0.0.1:52773/csp/basketready/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=BasketReady/Warehouse.dashboard).
+The local demo login is `SuperUser` / `SYS`. Ports bind to loopback by default.
+Setup loads CrunchCo, weather replay, six Business KPIs, six pivots, two humidity
+issues and a native BI dashboard. No separate import or build step is needed.
 
-The data represents December 11, 2026. Setup initializes
-`^BasketReady("asOf")` to that IRIS logical date only when unset.
-`BasketReady.Clock.Today()` is the business clock; changing it and running
-`BasketReady.Install.Runtime.Refresh()` rebuilds time-dependent levels.
-The operating system clock and TLS certificate checks remain real-time.
+Measured clean start on 2026-11-29: **71 seconds** from invoking `up -d` to
+ready (69 seconds after `up -d` returned), with both images already pulled.
+Host: Linux amd64, Ryzen 7 7800X3D, 30 GiB usable RAM; other workloads were running.
+Both containers and the demo database were recreated. This excludes image download
+and is one observation, not a performance guarantee.
+The readiness check waits for `BASKETREADY_SETUP_OK=1`, HTTP responses and the
+humidity workflows, rather than only an open IRIS port. A transient shared-cube lock
+is retried up to four times, five seconds apart.
+The default timeout is 300 seconds; use `BR_READY_TIMEOUT=600` on slower hosts.
 
-Supplier performance counts **shipment lines**, because these contain the
-purchase-order and purchase-order-line links. A delivered line is on time
-when the actual arrival calendar date is on or before its requested PO-line
-delivery date, otherwise the PO delivery date, otherwise the shipment's
-requested arrival date. This includes the entire requested day. Missing
-actual arrival means Open/InTransit; missing all due dates means Unknown,
-which remains in the delivered denominator but not the on-time numerator.
-The delivery-month dimension uses actual arrival for delivered lines and
-ETA, then requested arrival, for open lines. Average days late excludes
-on-time and open lines. Total value uses shipment-line value, falling back
-to PO-line value; it is booked line value, without allocating partial receipts.
+The repository mount is read-only. The database lives in the SCO container;
+recreating that container resets the demo, including decisions. CSV and extension
+fixtures stay in the repository. A normal stop/start retains the container data.
+Setup is repeatable but reloads fixture values; use a dedicated demo instance.
 
-FEFO availability is `quantity - IFNULL(quantityReserved,0)`.
-Expiration dates use calendar days. Eligible lots have positive availability
-and **more than** minDays remaining (default 21). Day 21 is excluded.
-Lots sort by expiration date, then uid. Missing expiration dates are ineligible
-with reason `unknown expiration date`. Unknown items/locations and invalid
-parameters return JSON 400; a valid query with no eligible lot returns JSON 404.
+## The 60-second judge path
 
-Expiring inventory is positive on-hand quantity with an expiration date on or
-before business date + 21 days, including expired stock, divided by all
-positive on-hand quantity. Missing expiration is retained in the denominator.
-Late sales orders count each order once when either an Open order has its
-committed ship day (requested ship day as fallback) before the business day,
-or any linked shipment left after that due day. Same-day shipment is on time.
-Revenue is booked SalesOrderLine value, not recognized or collected revenue.
+After readiness, sign in and follow these links in order:
 
-SCO Business KPI percentage responses round up to whole percentages.
-Their `details.rawValue/baseValue` retain exact counts; dashboard calculated
-measures show the exact percentage to two decimals.
+1. Open the **BasketReady Warehouse** dashboard above. Read **Supplier delivery lines on time (%)**
+   and **Booked revenue by product**: these are executable IRIS BI pivots (tasks 1 and 4).
+2. Open [next lot for PART004](http://127.0.0.1:52773/api/basketready/v1/lots/next?item=PART004).
+   It returns the earliest available eligible lot. Open
+   [all lots](http://127.0.0.1:52773/api/basketready/v1/lots?item=PART004) to see
+   why earlier lots were excluded (task 2).
+3. Open [humidity issues](http://127.0.0.1:52773/api/SC/scdata/v1/issues?triggerObjectId=BR_HumidityHigh).
+   Two replay alerts represent December 14 and 15, with a 92% peak. Their native
+   analysis offers dry-zone handling or monitoring (task 3).
+4. Return to the dashboard: expiring stock, late orders, revenue and current
+   humidity share the same data and business clock (task 4).
 
-## Weather integration and issues
+[Five-minute walkthrough](docs/judges-script.md) includes expected numbers and
+workflow execution. This checkout has the native BI screen and REST API.
+Pack-plan, blocker and pick-list screens are being integrated separately;
+examples in [the API contract](docs/api-contract.md) are not measured results.
 
-[Extension fixtures](data/extensions/README.md) describe the synthetic replay.
-The default production has these additional items:
+| Contest task | Feature | Where in SCO | File |
+| --- | --- | --- | --- |
+| 1. Supplier performance | Delivered shipment-line on-time rate by supplier | BRSupplierDelivery cube, BR_SupplierOnTime Business KPI | [SupplierDelivery.cls](src/cls/BasketReady/Cube/SupplierDelivery.cls) |
+| 2. Next-expiring lot | FEFO with availability and shelf-life checks | SC_Data.ProductInventory, authenticated IRIS REST | [REST.cls](src/cls/BasketReady/API/REST.cls), [logic.py](src/python/basketready/logic.py) |
+| 3. Humidity alerts | Weather ingest, daily threshold, two choices | Interoperability Service/Process/DTL, BR_HumidityHigh, Issue Management BPL/workflow | [Weather](src/cls/BasketReady/Weather), [HumidityAnalysis.cls](src/cls/BasketReady/Process/HumidityAnalysis.cls) |
+| 4. Warehouse dashboard | Six native pivots | IRIS BI BasketReady/Warehouse dashboard | [warehouse-dashboard.xml](data/extensions/warehouse-dashboard.xml) |
 
-- `BasketReady.Weather.Service`: polling service, adapter CallInterval 3600
-  seconds; Host settings Mode (`replay` or `live`), Threshold (70), LocationId.
-- `BasketReady.Weather.Process`: transactional upserts through
-  `BasketReady.DTL.WeatherObservation`, then daily aggregation.
-- `BasketReady.Process.HumidityAnalysis`: BPL analysis with two workflow options.
-- `BasketReady Sam`: native workflow operation and SuperUser role membership.
+Screenshot placeholders: `docs/img/warehouse.png`, `docs/img/supplier.png`,
+`docs/img/fefo.png`, `docs/img/humidity-workflow.png`, `docs/img/production.png`.
+These are planned captures, not existing screenshots. [Capture checklist](docs/img/README.md).
 
-Setup creates WarehouseWeather and HumidityDay through the SCO model API,
-not by replacing SCO tables. Stable location/hour and location/day uids
-make repeated polling and setup idempotent. Threshold comparisons are
-inclusive. Each daily aggregate stores its threshold and hours at/above it.
+## How it fits together
 
-Replay loads the entire December 7-24 scenario, including December 14-15
-alerts beyond the business snapshot. The current-humidity gauge uses the
-latest hourly observation no later than the end of the business day.
-Live mode fetches Open-Meteo with coordinates from SC_Data.Location and
-an application-owned, certificate-verifying HTTPS configuration. Failure
-uses deterministic replay and records the reason in
-`^BasketReady("weatherLastFetch")`. Strict live verification disables fallback.
+```mermaid
+flowchart LR
+    CSV[CrunchCo CSV] --> Loader[Embedded Python loader]
+    Loader --> SC[SCO data objects]
+    Replay[Weather replay / Open-Meteo] --> Service[Business Service]
+    Service --> Process[Business Process + DTL]
+    Process --> Weather[SCO weather objects]
+    SC --> Cubes[Five custom cubes + SalesOrderLineCube]
+    Weather --> Cubes
+    Clock[BasketReady.Clock] --> Cubes
+    Cubes --> KPI[Six Business KPIs]
+    Cubes --> BI[Six pivots / native BI dashboard]
+    KPI --> Issues[Humidity issues / analysis BPL]
+    Issues --> Sam[Sam chooses workflow option A or B]
+    SC --> REST[FEFO REST API]
+```
 
-Humidity is a storage-risk proxy. The configurable 70% RH threshold and
-USD 0.02 handling estimate per sensitive on-hand unit are demo assumptions.
-The handling rate can be changed in `^BasketReady("handlingCostPerUnit")`.
-Products match family/category containing candy cane, hard candy,
-peppermint, or chocolate. Analysis lists quantities and stock value;
-missing inventoryValue is explicitly unknown. Selecting option A records
-the dry-zone handling/inspection decision; staff perform the physical work.
-Option B records monitoring without a handling cost.
+[Business rules](docs/business-rules.md) define the denominators, date boundaries,
+loader mappings and native objects. Supplier delivery compares calendar days
+against the requested PO-line date, then PO date, then shipment date. FEFO
+requires **more than 21 days** remaining, so day 21 is excluded. Booked sales
+line value is not recognized revenue. SCO rounds percentage KPIs up to whole
+numbers; the dashboard displays exact calculated percentages to two decimals.
 
-The application-owned Task Manager task `BasketReady Refresh` rebuilds its
-five custom cubes and SalesOrderLineCube every minute, re-evaluates
-BR_HumidityHigh, and invokes native issue analysis/status synchronization.
-It serializes refreshes and pauses during setup. SCO's master task alone
-does not synchronize custom cubes.
+## Install with IPM (path B)
 
-## Endpoints and verification
+Use SCO CE 2026.1-1.7.3, namespace `SC`, with a running web gateway. Plain IRIS
+lacks the SCO classes. The image does not provide a usable IPM CLI. For a fresh checkout
+without an existing Compose stack:
 
-- `GET /api/basketready/v1/lots/next?item=PART004&asOf=2026-12-11&minDays=21&location=LOC-WARE-001`
-- `GET /api/basketready/v1/lots?item=PART004`
-- `GET /api/basketready/v1/summary`
+```bash
+export BR_INSTALL_MODE=ipm
+docker compose up -d
+bash scripts/install-ipm.sh
+docker compose exec sco iris session IRIS -U SC
+```
 
-All six BR_ Business KPIs are registered in `/api/SC/scbi/v1/kpi/definitions`.
-The native dashboard imports six executable pivots, independently of any
-external dashboard client.
+Wait until `docker compose logs sco` says bootstrap is deferred before installing
+IPM. The script downloads the official **IPM 0.10.10** installer over HTTPS and
+loads it in `%SYS`, then maps it into `SC`. In the SC terminal enter:
 
-Run `python -m pytest -q` with pytest installed.
-Run `tests/smoke.sh` against the local stack; it checks all endpoints,
-compares supplier/warehouse KPIs with independent SQL, runs every pivot,
-reruns setup, verifies stable counts, and completes one humidity workflow.
-This intentionally changes the demo issue state from workflow to closed.
-Set `BR_VERIFY_LIVE=1` for a strict live Open-Meteo fetch; omit it for
-fully offline acceptance. The script supports BR_BASE_URL and the demo
-credential environment variables.
+```objectscript
+zpm "load /home/irisowner/basketready -DNoTransaction=1"
+halt
+```
+
+Then run `bash scripts/wait-ready.sh`. In IPM mode the lifecycle prints
+`BASKETREADY_SETUP_OK=1` in that terminal, not the Docker log; health checks
+still validate the application. For an existing SCO container or details of
+lifecycle ordering, see [IPM installation](docs/ipm.md).
+
+`zpm "install basketready"` will require a published registry package. No registry
+publication is claimed here; the supported and tested route is local `load`.
+
+## Configuration and verification
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `BR_WEB_PORT` / `BR_SUPERSERVER_PORT` | `52773` / `1972` | Host ports; set on every Compose command |
+| `BR_BIND` | `127.0.0.1` | Host bind address |
+| `BR_SCO_USERNAME` / `BR_SCO_PASSWORD` | image demo account | Must match an existing SCO account; these do not create or change its password |
+| `BR_SCO_BASE` | `http://webgateway:80` | URL reachable from SCO for its model/KPI APIs |
+| `BR_INSTALL_MODE` | `docker` | `ipm` defers application bootstrap for manual package loading |
+| `BR_BASE_URL` | local published URL | Host verification target |
+
+The business date is `2026-12-11`, separate from the OS/TLS clock. In an SC
+terminal, change it and rebuild time-dependent measures:
+
+```objectscript
+set ^BasketReady("asOf")=$zdateh("2026-12-14",3)
+write ##class(BasketReady.Install.Runtime).Refresh()
+```
+
+In production `SC.Core.BP.SCDefaultProduction`, select
+`BasketReady.Weather.Service` and edit its Host settings: `Mode` (`replay` or
+`live`), `Threshold` (70, inclusive), `LocationId` (`LOC-WARE-001`). The adapter
+polls every 3600 seconds. Replay contains December 7-24, including future alerts;
+the current-humidity gauge only uses observations through the business day.
+Live mode uses warehouse coordinates and verified TLS to Open-Meteo, falling
+back to replay with the reason in `^BasketReady("weatherLastFetch")`.
+The handling estimate is USD 0.02 per sensitive on-hand unit, configurable in
+`^BasketReady("handlingCostPerUnit")`. These are demo assumptions.
+Business KPI warning bands and the weather ingest threshold are separate settings.
+
+```bash
+uvx pytest -q tests
+bash scripts/lint.sh
+BR_BASE_URL=http://127.0.0.1:52773 bash tests/smoke.sh
+```
+
+Host CI runs tests, ShellCheck and Markdown lint, without an IRIS image. Smoke
+checks compare KPIs to independent SQL, execute all six pivots, repeat setup
+and complete one humidity workflow. They change demo state. Set
+`BR_VERIFY_LIVE=1` for a strict network fetch that forbids replay fallback.
+[Online demo recipe](docs/online-demo.md) covers Caddy authentication and resets;
+no public demo has been deployed by this change.
+
+## Bonus table
+
+This is an evidence checklist, not a claim that points have been awarded.
+
+| Bonus | How we qualify | Link |
+| --- | --- | --- |
+| Survey | Completion pending | TBD |
+| Own dataset | Deterministic hourly weather scenario; CrunchCo remains the supplied base | [Extension fixtures](data/extensions/README.md) |
+| Docker | SCO and gateway with automatic setup and application readiness | [Compose](docker-compose.yml) |
+| IPM | Local package load invokes the same setup lifecycle; registry publication pending | [Manifest](module.xml), [verification](docs/ipm.md) |
+| Online demo | Hosting recipe prepared; deployment pending | [Recipe](docs/online-demo.md) |
+| Embedded Python | Typed CSV mapping, business rules, weather normalization inside IRIS | [Python package](src/python/basketready) |
+| BI visualization | Six native IRIS BI pivots and a dashboard | [Dashboard XML](data/extensions/warehouse-dashboard.xml) |
+| Community Idea | TBD | TBD |
+| SCO bug reports | Links pending; no submission claimed | TBD |
+| Articles | Pending | TBD |
+| Video | Pending, five-minute script prepared | [Walkthrough](docs/judges-script.md) |
+
+## Troubleshooting
+
+- **401 after a fresh start:** first wait for setup. The initializer clears the
+  forced `ChangePassword` flag for the image's demo users `SuperUser` and `_SYSTEM`.
+  It does not change passwords. If credentials were customized, set matching
+  `BR_SCO_USERNAME`/`BR_SCO_PASSWORD`; an old browser login may also need clearing.
+- **Port conflict:** `export BR_WEB_PORT=52782 BR_SUPERSERVER_PORT=1982`, then
+  `docker compose up -d` and `bash scripts/wait-ready.sh`. Use the printed URL.
+- **Unhealthy or timeout:** inspect `docker compose logs sco webgateway` and
+  `docker compose ps`. A running IRIS process is insufficient: setup, data and
+  issue analysis must finish. `503` means setup/KPI evaluation is not ready.
+- **Cube lock during startup:** bounded retries handle the observed collision
+  with SCO background tasks. Persistent failures remain visible in the log.
+- **Apple Silicon:** registry manifests for both pinned images list Linux amd64
+  and arm64/v8 (checked 2026-11-29 with `docker manifest inspect`). Docker should
+  select arm64 natively. Runtime verification here was on Linux amd64 only.
+- **Changed fixture or class:** rerun `##class(BasketReady.Setup).Run("/home/irisowner/basketready")`
+  in `SC`. This reloads fixture values; it is not a production data migration.
+- **IPM or source mount removed:** the package copies source and data into the
+  instance's manager directory. Do not uninstall it from a live demo: removing
+  files does not roll back SCO data, tasks or web applications.

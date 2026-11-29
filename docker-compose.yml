@@ -11,14 +11,24 @@ services:
     environment:
       BR_SCO_USERNAME: ${BR_SCO_USERNAME:-SuperUser}
       BR_SCO_PASSWORD: ${BR_SCO_PASSWORD:-SYS}
+      BR_SCO_BASE: ${BR_SCO_BASE:-http://webgateway:80}
+      BR_INSTALL_MODE: ${BR_INSTALL_MODE:-docker}
     command: ["--after", "/home/irisowner/basketready/scripts/iris-init.sh"]
+    healthcheck:
+      test: ["CMD", "python3", "/home/irisowner/basketready/scripts/check-ready.py"]
+      interval: 10s
+      timeout: 20s
+      start_period: 180s
+      retries: 6
 
   webgateway:
     image: containers.intersystems.com/intersystems/webgateway:2026.1
     init: true
     hostname: webgateway
     depends_on:
-      - sco
+      sco:
+        # Setup calls SCO's REST APIs through this gateway. Do not wait for healthy.
+        condition: service_started
     ports:
       - "${BR_BIND:-127.0.0.1}:${BR_WEB_PORT:-52773}:80"
     environment:
