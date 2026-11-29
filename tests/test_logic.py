@@ -72,12 +72,51 @@ def test_late_sales_orders_uses_days_and_any_late_shipment():
     assert not late_order("Open", None, [], "2026-12-11")
 
 
-def test_sensitivity_matches_family_or_category_case_insensitively():
-    assert sensitive("Hard Candy", None)
-    assert sensitive(None, "Peppermint")
-    assert sensitive("Chocolate", "")
-    assert not sensitive("Nuts", "Roasted")
+def test_sensitivity_uses_explicit_component_configuration():
+    import csv
+    with (Path(__file__).resolve().parents[1] / "data/extensions/component-sensitivity.csv").open() as source:
+        config = {row["productId"]: row["humiditySensitive"] == "1" for row in csv.DictReader(source)}
+    for part in ("PART001", "PART003", "PART004", "PART005", "PART006", "PART015"):
+        assert sensitive(part, config)
+    assert not sensitive("PART009", config)
+    assert sensitive("new-unclassified-component", config)
 
 def test_fefo_keeps_timestamp_order_within_the_same_calendar_day():
     result = lot_list([lot("a", "2027-01-10 15:00:00"), lot("z", "2027-01-10 09:00:00")], "P", "2026-12-11")
     assert [r["uid"] for r in result] == ["z", "a"]
+
+
+def test_duplicate_normalized_weather_timestamp_is_rejected():
+    with pytest.raises(ValueError, match="Duplicate"):
+        normalize_weather({"hourly": {"time": ["2026-12-11T01:00", "2026-12-11T01:00:00"],
+            "relative_humidity_2m": [70, 80], "temperature_2m": [2, 3]}}, "L")
+
+
+def test_source_namespaces_never_overlap():
+    payload = {"hourly": {"time": ["2026-12-11T01:00"], "relative_humidity_2m": [70], "temperature_2m": [2]}}
+    live = normalize_weather(payload, "L", "live")[0]
+    replay = normalize_weather(payload, "L", "replay")[0]
+    assert live["uid"] != replay["uid"]
+    assert live["source"] == "live" and replay["source"] == "replay"
+
+
+@pytest.mark.parametrize("value", [None, True, 101, float("inf")])
+def test_invalid_live_values_keep_last_data_without_replay(value):
+    from basketready.runtime import fetch_weather
+    state = {}
+    def forbidden_replay():
+        pytest.fail("Live failure read replay")
+    rows = fetch_weather("live", "L", lambda: {"hourly": {"time": ["2026-12-11T01:00"],
+        "relative_humidity_2m": [value], "temperature_2m": [2]}}, forbidden_replay, state)
+    assert rows == []
+    assert json.loads(state["weatherStatus", "L", "live"])["stale"] is True
+
+
+def test_partial_unknown_and_estimated_inventory_values():
+    from basketready.logic import inventory_valuation
+    partial = inventory_valuation([(2, 10), (3, None)])
+    assert partial["stockValue"] is None and partial["knownStockValue"] == 10
+    assert partial["valuation"] == "partial"
+    assert inventory_valuation([(3, None)])["valuation"] == "unknown"
+    estimated = inventory_valuation([(2, 10), (3, None)], 4)
+    assert estimated["stockValue"] == 22 and estimated["valuation"] == "estimate"

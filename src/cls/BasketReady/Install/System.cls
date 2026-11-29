@@ -2,6 +2,8 @@ Class BasketReady.Install.System Extends %RegisteredObject
 {
 ClassMethod Run() As %Status
 {
+    set sc=..CoordinateTasks()
+    if $system.Status.IsError(sc) { quit sc }
     do ..TrustBundle()
     new $namespace
     set $namespace="%SYS"
@@ -12,7 +14,9 @@ ClassMethod Run() As %Status
         if $system.Status.IsError(sc) { quit }
     }
     if $system.Status.IsError(sc) { quit sc }
+    set resource=..Resource()
     kill p
+    set p("Resource")=resource
     set p("NameSpace")="SC",p("DispatchClass")="BasketReady.API.REST",p("AutheEnabled")=32,p("Enabled")=1,p("Recurse")=1
     if ##class(Security.Applications).Exists("/api/basketready") {
         set sc=##class(Security.Applications).Modify("/api/basketready",.p)
@@ -21,11 +25,20 @@ ClassMethod Run() As %Status
     }
     if $system.Status.IsError(sc) { quit sc }
     kill p
+    set p("Resource")=resource
     set p("NameSpace")="SC",p("Path")="/usr/irissys/csp/sc",p("AutheEnabled")=32,p("Enabled")=1,p("CSPZENEnabled")=1,p("DeepSeeEnabled")=1
     if ##class(Security.Applications).Exists("/csp/basketready") {
         set sc=##class(Security.Applications).Modify("/csp/basketready",.p)
     } else {
         set sc=##class(Security.Applications).Create("/csp/basketready",.p)
+    }
+    if $system.Status.IsError(sc) { quit sc }
+    kill p
+    set p("NameSpace")="SC",p("Resource")=resource,p("AutheEnabled")=32,p("Enabled")=1,p("ServeFiles")=3
+    if ##class(Security.Applications).Exists("/basketready") {
+        set sc=##class(Security.Applications).Modify("/basketready",.p)
+    } else {
+        set sc=##class(Security.Applications).Create("/basketready",.p)
     }
     if $system.Status.IsError(sc) { quit sc }
     kill p
@@ -36,6 +49,68 @@ ClassMethod Run() As %Status
         set sc=##class(Security.SSLConfigs).Create("BasketReadyHTTPS",.p)
     }
     quit sc
+}
+/// Required application resource, also called by the static UI installer.
+ClassMethod Resource() As %String
+{
+    new $namespace
+    set $namespace="%SYS"
+    if '##class(Security.Resources).Exists("BasketReady") {
+        set sc=##class(Security.Resources).Create("BasketReady","Use BasketReady warehouse application","")
+        if $system.Status.IsError(sc) { throw ##class(%Exception.StatusException).CreateFromStatus(sc) }
+    }
+    if '##class(Security.Roles).Exists("BasketReady") {
+        set sc=##class(Security.Roles).Create("BasketReady","Warehouse operator","BasketReady:U,%DB_SC:RW,%DB_IRISTEMP:RW,%DB_IRISLOCALDATA:R,%DeepSee_Portal:U,%DeepSee_Analyzer:U,%DeepSee_ListingGroup:U,SC_Data_API:R,SC_BI_API:RWU")
+        if $system.Status.IsError(sc) { throw ##class(%Exception.StatusException).CreateFromStatus(sc) }
+    }
+    set roles="BasketReady",sc=##class(Security.Users).AddRoles("SuperUser",.roles)
+    if $system.Status.IsError(sc) { throw ##class(%Exception.StatusException).CreateFromStatus(sc) }
+    if '##class(Security.Users).Exists("sam") {
+        kill p
+        set p("Roles")="BasketReady",p("Password")="BasketReadyDemo1!",p("FullName")="Sam - warehouse manager",p("NameSpace")="SC",p("Enabled")=1,p("ChangePassword")=0
+        set sc=##class(Security.Users).Create("sam",.p)
+        if $system.Status.IsError(sc) { throw ##class(%Exception.StatusException).CreateFromStatus(sc) }
+    }
+    // Grant dictionary/KPI SELECT only while using the native SCO REST apps.
+    for app="/api/SC/scdata/v1","/api/SC/scbi/v1" {
+        kill p
+        set sc=##class(Security.Applications).Get(app,.p)
+        if $system.Status.IsError(sc) { throw ##class(%Exception.StatusException).CreateFromStatus(sc) }
+        set match="BasketReady:"_$select(app["scdata":"SC_SC_Dictionary_Select",1:"SC_SC_KPI_Select")
+        if p("MatchRoles")'[match { set p("MatchRoles")=p("MatchRoles")_","_match }
+        set sc=##class(Security.Applications).Modify(app,.p)
+        if $system.Status.IsError(sc) { throw ##class(%Exception.StatusException).CreateFromStatus(sc) }
+    }
+    quit "BasketReady"
+}
+/// This dedicated demo replaces both uncoordinated SCO schedulers with our owner.
+ClassMethod CoordinateTasks() As %Status
+{
+    new $namespace
+    set $namespace="%SYS"
+    set rs=##class(%SQL.Statement).%ExecDirect(,"SELECT ID FROM %SYS.Task WHERE NameSpace='SC' AND Name IN ('SC_MasterTask','SC_SCDailyTask')")
+    while rs.%Next() {
+        set id=rs.%Get("ID"),sc=##class(%SYS.Task).Suspend(id,1)
+        if $system.Status.IsError(sc) { quit }
+        for attempt=1:1:60 {
+            set task=##class(%SYS.Task).%OpenId(id)
+            set running=task.RunningJobNumber
+            kill task
+            if 'running { quit }
+            hang 1
+        }
+        if running { set sc=$system.Status.Error(5001,"SCO scheduler did not drain before setup") quit }
+    }
+    quit $get(sc,1)
+}
+ClassMethod Grants() As %Status
+{
+    for statement="GRANT SELECT ON SCHEMA SC_Data TO BasketReady","GRANT SELECT ON SC_Core_Data_Internal.IssueAnalysis TO BasketReady","GRANT SELECT,INSERT,UPDATE,DELETE ON SCHEMA BasketReady_Data TO BasketReady","GRANT SELECT,INSERT,UPDATE,DELETE ON SCHEMA BasketReady_Weather TO BasketReady" {
+        set rs=##class(%SQL.Statement).%ExecDirect(,statement)
+        if rs.%SQLCODE<0 { quit }
+    }
+    if rs.%SQLCODE<0 { quit $system.Status.Error(5001,rs.%Message) }
+    quit 1
 }
 ClassMethod TrustBundle() [ Language = python ]
 {

@@ -11,6 +11,7 @@
       <Resource Name="BasketReady.Install.IPM.CLS"/>
       <FileCopy Name="src/" Target="${mgrdir}basketready/src/"/>
       <FileCopy Name="data/" Target="${mgrdir}basketready/data/"/>
+      <FileCopy Name="web/static/" Target="${mgrdir}basketready/web/static/"/>
       <Invoke Class="BasketReady.Install.IPM" Method="Run" Phase="Activate" When="After" CheckStatus="true">
         <Arg>${mgrdir}basketready</Arg>
       </Invoke>

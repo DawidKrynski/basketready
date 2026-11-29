@@ -6,8 +6,9 @@ ClassMethod Run() As %Status
     if '$isobject(role) { set role=##class(EnsLib.Workflow.RoleDefinition).%New(),role.Name="BasketReady Sam" }
     set sc=role.%Save()
     if $system.Status.IsError(sc) { quit sc }
-    set user=##class(EnsLib.Workflow.UserDefinition).%OpenId("SuperUser")
-    if '$isobject(user) { set user=##class(EnsLib.Workflow.UserDefinition).%New(),user.Name="SuperUser" }
+    for username="SuperUser","sam" {
+    set user=##class(EnsLib.Workflow.UserDefinition).%OpenId(username)
+    if '$isobject(user) { set user=##class(EnsLib.Workflow.UserDefinition).%New(),user.Name=username }
     set user.FullName="Sam",user.IsActive=1
     set sc=user.%Save()
     if $system.Status.IsError(sc) { quit sc }
@@ -16,6 +17,7 @@ ClassMethod Run() As %Status
     set membership.Role=role,membership.User=user,membership.Ranking=1,membership.Title="Warehouse manager"
     set sc=membership.%Save()
     if $system.Status.IsError(sc) { quit sc }
+    }
     set production=##class(Ens.Config.Production).%OpenId("SC.Core.BP.SCDefaultProduction")
     for name="BasketReady Sam","BasketReady.Process.BlockerAnalysis","BasketReady.Process.HumidityAnalysis","BasketReady.Weather.Process","BasketReady.Weather.Service" {
         set item=""

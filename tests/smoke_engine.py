@@ -101,7 +101,7 @@ def verify_engine(call, sql, scalar, run_os):
         return {table:sql('SELECT * FROM '+table) for table in ('SC_Data.ProductInventory','SC_Data.PurchaseOrder','SC_Data.PurchaseOrderLine',
                 'SC_Data.PackDisposition','BasketReady_Data.Reservation','BasketReady_Data.Allocation','BasketReady_Data.DecisionReceipt','BasketReady_Data.Policy')}
     before = operational()
-    run_os('set sc=##class(BasketReady.Setup).Run("/home/irisowner/basketready")\nwrite !,"SMOKE_OK=",$system.Status.IsOK(sc),!')
+    run_os('set sc=##class(BasketReady.Setup).Run($get(^BasketReady("appDir")))\nwrite !,"SMOKE_OK=",$system.Status.IsOK(sc),!')
     assert operational() == before
     assert call(root+'pack-plan')['planVersion'] == after['planVersion']
     # Frozen initial scenario stays unchanged by native decisions.

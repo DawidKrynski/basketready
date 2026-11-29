@@ -10,6 +10,20 @@ BASE = os.environ.get("BR_SCO_BASE", "http://webgateway:80")
 
 
 def api(path, payload=None, method=None):
+    # Summary readers must not evaluate native KPI expressions during cube rebuilds.
+    if "/kpi/values/" not in path:
+        return _request(path, payload, method)
+    import iris
+    runtime = iris.cls("BasketReady.Install.Runtime")
+    if not runtime.AcquireRead():
+        raise RuntimeError("BasketReady setup or refresh is not ready")
+    try:
+        return _request(path, payload, method)
+    finally:
+        runtime.ReleaseRead()
+
+
+def _request(path, payload=None, method=None):
     user, password = os.environ.get("BR_SCO_USERNAME", "SuperUser"), os.environ.get("BR_SCO_PASSWORD", "SYS")
     token = base64.b64encode(f"{user}:{password}".encode()).decode()
     req = Request(BASE + path, data=None if payload is None else json.dumps(payload).encode(),
@@ -89,26 +103,38 @@ def register_kpis():
             api(path, definition, "PUT")
 
 
+def build_cube(cube):
+    """Retry only transient cube contention; never replay setup or data imports."""
+    import iris
+    for attempt in range(6):
+        status = iris.cls("%DeepSee.Utils")._BuildCube(cube, 0, 0)
+        if not iris.cls("%SYSTEM.Status").IsError(status):
+            break
+        error = str(iris.cls("%SYSTEM.Status").GetErrorText(status))
+        # SCO's own minute task can briefly own a predefined cube build lock.
+        if ("#20005" not in error and "Unable to obtain the lock on cube" not in error) or attempt == 5:
+            raise RuntimeError(error)
+        time.sleep(1)
+
+
 def refresh():
     import iris
     node = iris.gref("^BasketReady")
+    from .runtime import aggregate
+    aggregate()
     node["cubeRevision"] = int(node["cubeRevision"] or 0) + 1
     for cube in ("BRSupplierDelivery", "BRInventory", "BRSalesOrders", "BRHumidityDay", "BRWeather", "SalesOrderLineCube"):
-        for attempt in range(6):
-            status = iris.cls("%DeepSee.Utils")._BuildCube(cube, 0, 0)
-            if not iris.cls("%SYSTEM.Status").IsError(status):
-                break
-            error = str(iris.cls("%SYSTEM.Status").GetErrorText(status))
-            # SCO's own minute task can briefly own a predefined cube build lock.
-            if "Unable to obtain the lock on cube" not in error or attempt == 5:
-                raise RuntimeError(error)
-            time.sleep(1)
+        build_cube(cube)
     result = api("/api/SC/scbi/v1/kpiissues", {"kpi": "BR_HumidityHigh"})
     print("BasketReady humidity evaluation: " + json.dumps(result), flush=True)
     from .packservice import refresh as refresh_pack
-    refresh_pack()
-    # Native framework tasks do not block waiting for Sam's workflow choice.
-    for task in ("SC.Core.Tasks.AnalyzeAllNewIssues", "SC.Core.Tasks.CheckIssueAnalysisStatus"):
+    packing = refresh_pack()
+    # sync_issues already queues analysis for open packing blockers under packLock.
+    # Only queue here when it did not, for humidity-only workloads.
+    tasks = ["SC.Core.Tasks.CheckIssueAnalysisStatus"]
+    if not any(b["status"] == "open" for b in packing["blockers"]):
+        tasks.insert(0, "SC.Core.Tasks.AnalyzeAllNewIssues")
+    for task in tasks:
         status = iris.cls(task)._New().OnTask()
         if iris.cls("%SYSTEM.Status").IsError(status):
             raise RuntimeError(iris.cls("%SYSTEM.Status").GetErrorText(status))
@@ -120,9 +146,14 @@ def install(app_dir):
     status = iris.cls("BasketReady.Install.Production").Run()
     if iris.cls("%SYSTEM.Status").IsError(status):
         raise RuntimeError(iris.cls("%SYSTEM.Status").GetErrorText(status))
+    status = iris.cls("BasketReady.Install.System").Grants()
+    if iris.cls("%SYSTEM.Status").IsError(status):
+        raise RuntimeError(iris.cls("%SYSTEM.Status").GetErrorText(status))
+    from .runtime import migrate_weather
+    migrate_weather()
     register_kpis()
     # Process through the same BP and DTL used by the polling service.
-    status = iris.cls("BasketReady.Weather.Source").Replay()
+    status = iris.cls("BasketReady.Weather.Source").Poll()
     if iris.cls("%SYSTEM.Status").IsError(status):
         raise RuntimeError(iris.cls("%SYSTEM.Status").GetErrorText(status))
     status = iris.cls("BasketReady.Install.Runtime").Refresh()

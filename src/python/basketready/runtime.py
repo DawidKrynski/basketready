@@ -1,6 +1,6 @@
 """IRIS adapters. Business rules live in logic.py."""
 from datetime import date, timedelta
-from .logic import delivery, lot_list, late_order, day, humidity_days, sensitive
+from .logic import delivery, lot_list, late_order, day, humidity_days, sensitive, inventory_valuation
 
 
 def query(sql, *args):
@@ -99,44 +99,123 @@ def lots(item, as_of=None, min_days=21, location=None, next_only=False):
     return 200, dict(body, lot={k: v for k, v in picked.items() if k not in ("eligible", "reason")}, skipped=skipped)
 
 
-def aggregate(threshold):
+def weather_mode(location="LOC-WARE-001"):
     import iris
-    rows = [dict(zip(("locationId", "observedAt", "humidityPct"), r))
-            for r in query("SELECT locationId,observedAt,humidityPct FROM SC_Data.WarehouseWeather")]
-    for record in humidity_days(rows, float(threshold)):
-        uid = f"HD-{record['locationId']}-{record['day'].replace('-', '')}"
-        existing = query("SELECT ID FROM SC_Data.HumidityDay WHERE uid=?", uid)
-        obj = iris.cls("SC.Data.HumidityDay")._OpenId(existing[0][0]) if existing else None
-        if obj is None:
-            obj = iris.cls("SC.Data.HumidityDay")._New()
-        obj.uid = uid
-        for key, value in record.items():
-            # Custom SCO Date attributes use IRIS logical dates.
-            if key == "day":
-                value = (date.fromisoformat(value) - date(1840, 12, 31)).days
-            setattr(obj, key, value)
-        status = obj._Save()
-        if iris.cls("%SYSTEM.Status").IsError(status):
-            raise RuntimeError(str(iris.cls("%SYSTEM.Status").GetErrorText(status)))
-    iris.gref("^BasketReady")["humidityThreshold"] = float(threshold)
+    return str(iris.gref("^BasketReady")["weatherMode", location] or "replay")
+
+
+def weather_status(location="LOC-WARE-001"):
+    """REST/UI contract; dates refer to the business clock, never the host clock."""
+    import iris, json
+    source = weather_mode(location)
+    state = json.loads(str(iris.gref("^BasketReady")["weatherStatus", location, source] or "{}"))
+    rows = query("""SELECT TOP 1 observedAt FROM SC_Data.WarehouseWeather
+                    WHERE locationId=? AND source=? AND observedAt < DATEADD('dd',1,TO_DATE(?,'YYYY-MM-DD'))
+                    ORDER BY observedAt DESC""", location, source, today())
+    observed = str(rows[0][0]) if rows else None
+    stale = bool(state.get("stale", source == "live") or not observed)
+    if source == "live" and observed and day(observed) < day(today()):
+        stale = True
+    return dict(state, source=source, mode=source, observedAt=observed, stale=stale)
+
+
+def aggregate(threshold=None, location=None):
+    """Reconcile the active projection, preserving each warehouse's threshold."""
+    import iris
+    node = iris.gref("^BasketReady")
+    if threshold is not None:
+        threshold = float(threshold)
+        if not 0 <= threshold <= 100:
+            raise ValueError("Threshold must be between 0 and 100")
+        if not location:
+            raise ValueError("A threshold requires its location")
+        node["humidityThreshold", location] = threshold
+    locations = [location] if location else [r[0] for r in query(
+        "SELECT locationId FROM SC_Data.WarehouseWeather UNION SELECT locationId FROM SC_Data.HumidityDay")]
+    iris.tstart()
+    try:
+        for loc in locations:
+            limit = node["humidityThreshold", loc]
+            limit = float(limit) if limit not in (None, "") else 70.0
+            rows = [dict(zip(("locationId", "observedAt", "humidityPct"), r)) for r in query(
+                "SELECT locationId,observedAt,humidityPct FROM SC_Data.WarehouseWeather WHERE locationId=? AND source=?",
+                loc, weather_mode(loc))]
+            records = humidity_days(rows, limit)
+            expected = set()
+            for record in records:
+                uid = f"HD-{weather_mode(loc)}-{loc}-{record['day'].replace('-', '')}"
+                expected.add(uid)
+                existing = query("SELECT ID FROM SC_Data.HumidityDay WHERE uid=?", uid)
+                obj = iris.cls("SC.Data.HumidityDay")._OpenId(existing[0][0]) if existing else iris.cls("SC.Data.HumidityDay")._New()
+                obj.uid = uid
+                for key, value in record.items():
+                    if key == "day":
+                        value = (date.fromisoformat(value) - date(1840, 12, 31)).days
+                    setattr(obj, key, value)
+                checked(obj._Save())
+            for uid, in query("SELECT uid FROM SC_Data.HumidityDay WHERE locationId=?", loc):
+                if uid not in expected:
+                    # SCO cannot reconcile an issue once its custom source row is gone.
+                    for issue_id, in query("""SELECT ID FROM SC_Data.Issue WHERE
+                            impactedObjectType='HumidityDay' AND impactedObjectId=?
+                            AND triggerObjectId='BR_HumidityHigh' AND status<>'closed'""", uid):
+                        issue = iris.cls("SC.Data.Issue")._OpenId(issue_id)
+                        issue.status = "closed"
+                        issue.resolutionType = "noLongerValid"
+                        issue.resolutionNote = "Weather day is absent from the active source projection."
+                        checked(issue._Save())
+                    iris.sql.exec("DELETE FROM SC_Data.HumidityDay WHERE uid=?", uid)
+        iris.tcommit()
+    except Exception:
+        iris.trollbackone()
+        raise
+
+
+def checked(status):
+    import iris
+    if iris.cls("%SYSTEM.Status").IsError(status):
+        raise RuntimeError(str(iris.cls("%SYSTEM.Status").GetErrorText(status)))
+
+
+def sensitivity():
+    import csv, iris
+    from pathlib import Path
+    path = Path(str(iris.gref("^BasketReady")["appDir"])) / "data/extensions/component-sensitivity.csv"
+    with path.open(newline="") as stream:
+        return {row["productId"]: row["humiditySensitive"] == "1" for row in csv.DictReader(stream)}
 
 
 def impact(location):
     import iris
     configured_rate = iris.gref("^BasketReady")["handlingCostPerUnit"]
     rate = float(configured_rate) if configured_rate not in (None, "") else 0.02
-    entries = []
-    unknown_value = False
-    for uid, name, family, category, qty, value in query("""
-        SELECT p.uid,p.name,p.productFamily,p.productCategory,SUM(i.quantity),SUM(i.inventoryValue)
+    config = sensitivity()
+    costs = {uid: float(value) / float(qty) for uid, value, qty in query(
+        """SELECT productId,SUM(value),SUM(quantity) FROM SC_Data.PurchaseOrderLine
+           WHERE quantity>0 AND value IS NOT NULL AND value>=0 GROUP BY productId""")}
+    products = {}
+    for uid, name, qty, value in query("""
+        SELECT p.uid,p.name,i.quantity,i.inventoryValue
         FROM SC_Data.ProductInventory i JOIN SC_Data.Product p ON p.uid=i.productId
-        WHERE i.siteLocationId=? AND i.quantity>0
-        GROUP BY p.uid,p.name,p.productFamily,p.productCategory""", location):
-        if sensitive(family, category):
-            entries.append({"item": uid, "name": name, "quantity": float(qty), "stockValue": None if value in (None, "") else float(value)})
-            unknown_value |= value in (None, "")
+        WHERE i.siteLocationId=? AND i.quantity>0""", location):
+        if sensitive(uid, config):
+            item = products.setdefault(uid, {"item": uid, "name": name, "quantity": 0, "lots": []})
+            item["quantity"] += float(qty)
+            item["lots"].append((qty, value))
+    entries = []
+    for uid, item in sorted(products.items()):
+        item.update(inventory_valuation(item.pop("lots"), costs.get(uid)))
+        entries.append(item)
+    missing = sum(p["unvaluedLots"] for p in entries)
+    estimated = sum(p["estimatedLots"] for p in entries)
+    known_value = round(sum(p["knownStockValue"] for p in entries), 2)
+    estimate = round(sum(p["estimatedStockValue"] for p in entries), 2)
     return {"products": entries, "quantity": sum(p["quantity"] for p in entries),
-            "stockValue": None if unknown_value else sum(p["stockValue"] for p in entries),
+            "stockValue": None if missing else round(known_value + estimate, 2),
+            "knownStockValue": known_value, "estimatedStockValue": estimate,
+            "valuation": "partial" if missing and (known_value or estimate) else "unknown" if missing else "estimate" if estimated else "recorded",
+            "unvaluedLots": missing, "estimatedLots": estimated,
+            "valuationAssumption": "Missing lot values use component weighted PO cost: sum(value)/sum(quantity), excluding unpriced or nonpositive lines",
             "handlingEstimate": round(sum(p["quantity"] for p in entries) * rate, 2),
             "handlingAssumption": f"USD {rate:g} per on-hand unit; configurable demo estimate"}
 
@@ -147,9 +226,90 @@ def analysis(issue_id):
     if isinstance(stamp, int):
         stamp = (date(1840, 12, 31) + timedelta(days=stamp)).isoformat()
     affected = impact(location)
-    value = "unknown (source inventoryValue is missing)" if affected["stockValue"] is None else f"USD {affected['stockValue']:.2f}"
+    value = "unknown (source inventoryValue is missing)" if affected["stockValue"] is None else f"USD {affected['stockValue']:.2f} ({affected['valuation']})"
     return {"severity": 3 if peak >= 90 else 2, "urgency": 3 if peak >= 90 else 2,
             "rootCause": f"{location} peak RH {peak}% on {stamp}, threshold {threshold}%. Weather is a storage-risk proxy; inspect indoor conditions.",
             "impact": (f"Sensitive stock: {affected['quantity']:g} units; value {value}. Products: "
                        + ", ".join(f"{p['item']}={p['quantity']:g}" for p in affected["products"]))[:512],
             "cost": affected["handlingEstimate"], "rate": affected["handlingAssumption"]}
+
+
+def select_weather_mode(mode, location):
+    """Switch the active SCO projection; retain both source histories durably."""
+    import iris, json
+    if mode not in ("live", "replay"):
+        raise ValueError("Weather mode must be live or replay")
+    if weather_mode(location) == mode:
+        return
+    iris.tstart()
+    try:
+        iris.gref("^BasketReady")["weatherMode", location] = mode
+        if query("SELECT TOP 1 uid FROM SC_Data.WarehouseWeather WHERE locationId=?", location):
+            iris.sql.exec("DELETE FROM SC_Data.WarehouseWeather WHERE locationId=?", location)
+        for payload, in query("SELECT payload FROM BasketReady_Weather.History WHERE locationId=? AND source=?", location, mode):
+            row = json.loads(payload)
+            obj = iris.cls("SC.Data.WarehouseWeather")._New()
+            for key, value in row.items():
+                setattr(obj, key, value)
+            checked(obj._Save())
+        aggregate(location=location)
+        iris.tcommit()
+    except Exception:
+        iris.trollbackone()
+        raise
+
+
+def archive_weather(rows):
+    import iris, json
+    for row in rows:
+        found = query("SELECT ID FROM BasketReady_Weather.History WHERE uid=?", row["uid"])
+        obj = iris.cls("BasketReady.Weather.History")._OpenId(found[0][0]) if found else iris.cls("BasketReady.Weather.History")._New()
+        obj.uid, obj.locationId, obj.source = row["uid"], row["locationId"], row["source"]
+        obj.payload = json.dumps(row)
+        checked(obj._Save())
+
+
+def fetch_weather(mode, location, live, replay, state):
+    """A handled live transport/validation failure never reads the replay file."""
+    import json
+    from .logic import normalize_weather
+    if mode not in ("live", "replay"):
+        raise ValueError("Weather mode must be live or replay")
+    try:
+        payload = live() if mode == "live" else replay()
+        rows = normalize_weather(payload, location, mode)
+    except Exception as exc:
+        state["weatherStatus", location, mode] = json.dumps({"stale": True, "error": str(exc)[:600]})
+        if mode == "replay":
+            raise
+        return []
+    state["weatherStatus", location, mode] = json.dumps({"stale": False, "hours": len(rows)})
+    return rows
+
+
+def migrate_weather():
+    """Preserve pre-source-namespace observations while upgrading their projection."""
+    import iris
+    from .logic import normalize_weather
+    aliases = {"Open-Meteo": "live", "synthetic replay, not measured weather": "replay"}
+    rows = query("SELECT uid,locationId,observedAt,humidityPct,tempC,source FROM SC_Data.WarehouseWeather")
+    iris.tstart()
+    try:
+        for uid, location, stamp, rh, temp, source in rows:
+            source = aliases.get(source, source)
+            normalized = normalize_weather({"hourly": {"time": [str(stamp)],
+                "relative_humidity_2m": [float(rh)], "temperature_2m": [float(temp)]}}, location, source)[0]
+            archive_weather([normalized])
+            if uid != normalized["uid"] or source != weather_mode(location):
+                iris.sql.exec("DELETE FROM SC_Data.WarehouseWeather WHERE uid=?", uid)
+            if source == weather_mode(location) and uid != normalized["uid"]:
+                found = query("SELECT ID FROM SC_Data.WarehouseWeather WHERE uid=?", normalized["uid"])
+                obj = iris.cls("SC.Data.WarehouseWeather")._OpenId(found[0][0]) if found else iris.cls("SC.Data.WarehouseWeather")._New()
+                for key, value in normalized.items():
+                    setattr(obj, key, value)
+                checked(obj._Save())
+        aggregate()
+        iris.tcommit()
+    except Exception:
+        iris.trollbackone()
+        raise

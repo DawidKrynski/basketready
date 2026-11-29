@@ -2,31 +2,17 @@ Class BasketReady.Weather.Source Extends %RegisteredObject
 {
 ClassMethod Fetch(mode As %String = "replay", location As %String = "LOC-WARE-001", fallback As %Boolean = 1) As %String [ Language = python ]
 {
-    import iris, sys
-    app_path = str(iris.gref("^BasketReady")["appDir"]) + "/src/python"
-    if app_path not in sys.path:
-        sys.path.insert(0, app_path)
-    import json
+    import iris, sys, json
     from pathlib import Path
-    import iris
-    from basketready.logic import normalize_weather
-    if mode not in ("live", "replay"):
-        raise ValueError("Weather Mode must be live or replay")
-    payload = None
-    if mode == "live":
-        try:
-            payload = json.loads(str(iris.cls("BasketReady.Weather.Source").Live(location)))
-            # Validate the network response before accepting it.
-            normalize_weather(payload, location)
-            iris.gref("^BasketReady")["weatherLastFetch"] = json.dumps({"mode": "live", "status": "success", "hours": len(payload["hourly"]["time"])})
-        except Exception as exc:
-            iris.gref("^BasketReady")["weatherLastFetch"] = json.dumps({"mode": "live", "status": "replay fallback", "error": str(exc)[:600]})
-            if not fallback:
-                raise
-    if payload is None:
-        path = Path(str(iris.gref("^BasketReady")["appDir"])) / "data/extensions/weather-replay.json"
-        payload = json.loads(path.read_text())
-    return json.dumps(normalize_weather(payload, location))
+    app_dir = str(iris.gref("^BasketReady")["appDir"])
+    if app_dir + "/src/python" not in sys.path:
+        sys.path.insert(0, app_dir + "/src/python")
+    from basketready.runtime import fetch_weather
+    rows = fetch_weather(mode, location,
+        lambda: json.loads(str(iris.cls("BasketReady.Weather.Source").Live(location))),
+        lambda: json.loads((Path(app_dir) / "data/extensions/weather-replay.json").read_text()),
+        iris.gref("^BasketReady"))
+    return json.dumps(rows)
 }
 ClassMethod Live(location As %String) As %String
 {
@@ -40,10 +26,53 @@ ClassMethod Live(location As %String) As %String
     if request.HttpResponse.StatusCode'=200 { throw ##class(%Exception.General).%New("Open-Meteo HTTP "_request.HttpResponse.StatusCode) }
     quit request.HttpResponse.Data.Read(3000000)
 }
-ClassMethod Replay() As %Status
+ClassMethod Poll() As %Status
 {
     set sc=##class(Ens.Director).CreateBusinessService("BasketReady.Weather.Service",.service)
     if $system.Status.IsError(sc) { quit sc }
-    quit service.Poll("replay")
+    quit service.Poll()
 }
+ClassMethod Replay() As %Status
+{
+    // Compatibility entry point: the configured mode always wins.
+    quit ..Poll()
+}
+ClassMethod Mode(location As %String = "LOC-WARE-001") As %String
+{
+    quit $get(^BasketReady("weatherMode",location),"replay")
+}
+ClassMethod Configure(mode As %String, location As %String = "LOC-WARE-001") As %Status
+{
+    lock +^BasketReady("refreshLock"):30
+    if '$test { quit $system.Status.Error(5001,"Weather configuration is busy") }
+    lock +^BasketReady("weatherLock"):30
+    if '$test { lock -^BasketReady("refreshLock") quit $system.Status.Error(5001,"Weather ingestion is busy") }
+    try {
+        set sc=..SelectMode(mode,location)
+        if sc,$get(^BasketReady("ready")) { set sc=##class(BasketReady.Install.Runtime).Refresh() }
+    } catch ex { set sc=ex.AsStatus() }
+    lock -^BasketReady("weatherLock")
+    lock -^BasketReady("refreshLock")
+    quit sc
+}
+ClassMethod SelectMode(mode As %String, location As %String) As %Status [ Language = python ]
+{
+    import iris, sys
+    path = str(iris.gref("^BasketReady")["appDir"]) + "/src/python"
+    if path not in sys.path:
+        sys.path.insert(0, path)
+    from basketready.runtime import select_weather_mode
+    select_weather_mode(mode, location)
+    return 1
+}
+ClassMethod Status(location As %String = "LOC-WARE-001") As %String [ Language = python ]
+{
+    import iris, sys, json
+    path = str(iris.gref("^BasketReady")["appDir"]) + "/src/python"
+    if path not in sys.path:
+        sys.path.insert(0, path)
+    from basketready.runtime import weather_status
+    return json.dumps(weather_status(location))
+}
+
 }
