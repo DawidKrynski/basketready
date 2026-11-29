@@ -1,0 +1,53 @@
+{
+  "issueUid": "REVIEW-humidity",
+  "status": "workflow",
+  "type": "humidity",
+  "title": "Inspect moisture-sensitive stock in Zone B",
+  "componentId": "PART001",
+  "affectedBaskets": [
+    "PROD002",
+    "PROD007"
+  ],
+  "affectedOrders": 28,
+  "valueAtRisk": 8180.5,
+  "options": [
+    {
+      "option": "A",
+      "name": "Inspect and move to the dry zone",
+      "description": "Release only units that pass inspection and reserve them for packing.",
+      "costImpact": 110,
+      "savedValue": 8180.5,
+      "savedBaskets": 180,
+      "recommended": true
+    },
+    {
+      "option": "B",
+      "name": "Keep the hold and wait for fresh stock",
+      "description": "Keep affected units out of the pick list; use the next eligible receipt.",
+      "costImpact": 0,
+      "savedValue": 2200,
+      "savedBaskets": 100,
+      "recommended": false
+    }
+  ],
+  "rootCause": "The weather alert indicates damp conditions. Inspect the warehouse before releasing held lots.",
+  "impact": "28 store orders depend on this component. $8,180.50 is at risk across 2 basket types.",
+  "affectedOrderList": [
+    {
+      "orderId": "SO-REVIEW-PART001-1",
+      "customer": "Northside Market",
+      "basket": "Peppermint Lovers Basket",
+      "qty": 30,
+      "requestedShipDate": "2026-12-11",
+      "value": 1200
+    },
+    {
+      "orderId": "SO-REVIEW-PART001-2",
+      "customer": "Pine Street Stores",
+      "basket": "Winter Wonderland Grand Basket",
+      "qty": 40,
+      "requestedShipDate": "2026-12-11",
+      "value": 1600
+    }
+  ]
+}

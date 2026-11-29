@@ -31,7 +31,7 @@ export function fixtureServer(): Plugin {
             `br_fixture=${id}; HttpOnly; SameSite=Strict; Path=/`,
           );
           sessions.set(id, {
-            plan: read("pack-plan"),
+            plan: read(new URL(req.headers.referer || "/", "http://localhost").searchParams.get("scenario") === "monday" ? "pack-plan-v2" : "pack-plan"),
             pick: read("pick-list"),
             stale: true,
             results: new Map(),
@@ -69,9 +69,10 @@ export function fixtureServer(): Plugin {
           return send(read(path === "/lots" ? "lots" : "lots-next"));
         }
         const uid = decodeURIComponent(path.split("/")[2] || "");
-        const blocker = state.plan.blockers.find((b) => b.issueUid === uid);
+        const entries = state.plan.decisions ?? state.plan.blockers;
+        const blocker = entries.find((b) => b.issueUid === uid);
         if (path === "/graph") {
-          const match = state.plan.blockers.find(
+          const match = entries.find(
             (b) =>
               b.issueUid === url.searchParams.get("issueUid") ||
               b.componentId === url.searchParams.get("componentId"),
@@ -80,7 +81,7 @@ export function fixtureServer(): Plugin {
             ? send(read("graph-" + match.componentId))
             : send({ error: "not-found", message: "Unknown blocker" }, 404);
         }
-        if (path.startsWith("/blockers/") && blocker) {
+        if ((path.startsWith("/blockers/") || path.startsWith("/decisions/")) && blocker) {
           if (!path.endsWith("/decide"))
             return send({ ...read<BlockerDetail>(uid), ...blocker });
           if (req.method !== "POST")
@@ -126,7 +127,7 @@ export function fixtureServer(): Plugin {
                 },
                 400,
               );
-            let left = option.savedBaskets;
+            let left = option.savedBaskets ?? 0;
             const affected = state.plan.baskets.filter((b) =>
               blocker.affectedBaskets.includes(b.productId),
             );
@@ -134,7 +135,7 @@ export function fixtureServer(): Plugin {
               (sum, b) => sum + b.valueAtRisk,
               0,
             );
-            const saved = Math.min(option.savedValue, riskTotal);
+            const saved = Math.min(option.savedValue ?? 0, riskTotal);
             for (const basket of affected) {
               const extra = Math.min(
                 left,
@@ -176,9 +177,13 @@ export function fixtureServer(): Plugin {
             t.valueAtRisk = Math.round((t.valueAtRisk - saved) * 100) / 100;
             t.ordersPackable = Math.min(
               t.ordersDue,
-              t.ordersPackable + Math.floor((option.savedBaskets - left) / 13),
+              t.ordersPackable + Math.floor(((option.savedBaskets ?? 0) - left) / 13),
             );
             blocker.status = "closed";
+            if (state.plan.headline) {
+              state.plan.headline.packReadyToday = t.basketsPackableNow;
+              state.plan.headline.valueAtRisk = t.valueAtRisk;
+            }
             state.plan.planVersion = `fixture-v${state.results.size + 3}`;
             state.pick.planVersion = state.plan.planVersion;
             const result: Decision = {

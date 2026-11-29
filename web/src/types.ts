@@ -3,8 +3,8 @@ export interface Option {
   name: string;
   description: string;
   costImpact: number;
-  savedValue: number;
-  savedBaskets: number;
+  savedValue?: number;
+  savedBaskets?: number;
   recommended: boolean;
 }
 export interface Blocker {
@@ -52,7 +52,19 @@ export interface Basket {
     excluded: { reason: string; qty: number }[];
   }[];
 }
+export interface Headline {
+  packReadyToday?: number;
+  basketsDueThisWeek?: number;
+  wasteValue?: number;
+  wasteUnits?: number;
+  unneededPoValue?: number;
+  valueAtRisk?: number;
+}
 export interface Plan {
+  planDate?: string;
+  snapshotDate?: string;
+  headline?: Headline;
+  decisions?: Blocker[];
   asOf: string;
   horizonDays: number;
   planVersion: string;

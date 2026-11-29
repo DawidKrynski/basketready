@@ -47,7 +47,7 @@ for part,ids,value,orders,options in [
     blockers.append(blocker)
     orderlist=[dict(orderId=f'SO-REVIEW-{part}-{j+1}',customer=['Northside Market','Pine Street Stores','Lakeside Grocery'][j%3],basket=products[f'PROD{i+1:03}'],qty=30+j*10,requestedShipDate='2026-12-11',value=1200+j*400) for j,i in enumerate(ids)]
     save(uid,dict(blocker,rootCause=details[part][1],impact=f'{orders} store orders depend on this component. ${value:,.2f} is at risk across {len(ids)} basket types.',affectedOrderList=orderlist))
-    nodes=[dict(id='shipment',type='shipment',label='PO review / fresh stock',value=320),dict(id=part,type='component',label=products[part],value=320)]
+    nodes=[dict(id='shipment',type='shipment',label='Inbound supplier delivery',value=320),dict(id=part,type='component',label=products[part],value=320)]
     edges=[dict(from_='shipment',to=part,label='Inbound stock')]
     for j,i in enumerate(ids):
         pid=f'PROD{i+1:03}'
@@ -81,3 +81,38 @@ save('lots-next',dict(item='PART004',asOf='2026-12-11',minDays=21,lot={k:v for k
 save('summary',dict(asOf='2026-12-11',kpis={},humidityExposure={}))
 save('decide',dict(issueUid=blockers[0]['issueUid'],option='A',status='closed',reservations=9,pickListLines=9,planVersion='fixture-v3',replayed=False))
 save('stale-plan',dict(error='stale-plan',currentPlanVersion='fixture-v2'))
+
+# Forward-compatible UI review data. Values and action effects are synthetic.
+from copy import deepcopy
+monday = deepcopy(plan)
+monday.update(asOf='2026-12-14', planDate='2026-12-14', snapshotDate='2026-12-11')
+monday['headline'] = dict(packReadyToday=3810, basketsDueThisWeek=5200, wasteValue=134890.75,
+                         wasteUnits=61189, unneededPoValue=466125.20, valueAtRisk=31250.50)
+monday['decisions'] = []
+for kind, index, title, cause, options in [
+    ('shortage', 0, 'Gingerbread Cookies need an earlier delivery',
+     'An open order needs these cookies before the risk-adjusted delivery date.', None),
+    ('waste', 1, 'Chocolate Pretzels will be left on the shelf',
+     'Projected basket demand will not consume this lot before its remaining shelf life falls to 21 days.',
+     [('Put it in this week\'s baskets first', 'Move eligible lots ahead in the packing sequence.', 0, 4200, 0),
+      ('Offer to stores as a short-dated promotion', 'Record an agreed promotion for the remaining eligible units.', 240, 6100, 0),
+      ('Donate to the food bank', 'Record the donation and remove those units from available stock.', 50, 900, 0),
+      ('Write off', 'Record disposal of the unusable units.', 0, 0, 0)]),
+    ('buying', 0, 'Golden Oven delivery is ahead of demand',
+     'Eligible stock and earlier receipts already cover projected demand before these units become unusable.',
+     [('Postpone delivery to Jan 4', 'Ask the supplier to move the delivery to the next demand window.', 0, 8100, 0),
+      ('Reduce quantity to 120', 'Record a smaller purchase order after supplier confirmation.', 0, 6100, 0),
+      ('Keep as is', 'Accept the current delivery and its projected unused stock.', 0, 0, 0)]),
+    ('humidity', 2, 'Inspect moisture-sensitive stock in Zone B',
+     'The weather alert indicates damp conditions. Inspect the warehouse before releasing held lots.', None),
+]:
+    detail = deepcopy(json.loads((HERE / (blockers[index]['issueUid'] + '.json')).read_text()))
+    detail.update(issueUid='REVIEW-' + kind, type=kind, title=title, rootCause=cause)
+    if options:
+        detail['options'] = [dict(option=chr(65+i),name=name,description=description,costImpact=cost,
+                                  savedValue=value,recommended=i==0)
+                             for i,(name,description,cost,value,_) in enumerate(options)]
+        detail['affectedOrderList'] = []
+    monday['decisions'].append(detail)
+    save(detail['issueUid'], detail)
+save('pack-plan-v2', monday)

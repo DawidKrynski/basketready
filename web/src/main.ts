@@ -6,11 +6,13 @@ import {
   number as n,
   money,
   dateLabel,
+  dayLabel,
   addDays,
 } from "./api";
 import { graphMarkup, simulationMarkup } from "./charts";
 import type {
   Plan,
+  Blocker,
   BlockerDetail,
   PickList,
   Graph,
@@ -32,6 +34,7 @@ let viewSequence = 0;
 let loadingPlan = false;
 let selectedUid: string | undefined;
 let panelVersion: string | undefined;
+let panelResource = "/blockers/";
 let returnFocus: HTMLElement | null = null;
 const reasons: Record<string, string> = {
   "late-inbound": "Fresh stock arrives too late",
@@ -41,6 +44,23 @@ const reasons: Record<string, string> = {
   "no-stock": "No usable stock",
   expired: "Stock has expired",
 };
+
+const decisionKinds: Record<string, { kind: string; label: string }> = {
+  shortage: { kind: "shortage", label: "Not enough to pack" },
+  waste: { kind: "waste", label: "Will expire before it ships" },
+  buying: { kind: "buying", label: "Order arrives when we cannot use it" },
+  humidity: { kind: "humidity", label: "Damp warehouse" },
+};
+function decisionKind(type: string) {
+  return decisionKinds[type] || decisionKinds[type === "humidity-hold" ? "humidity" : "shortage"];
+}
+function decisions(): Blocker[] { return plan?.decisions ?? plan?.blockers ?? []; }
+function basketAvailability(b: Plan["baskets"][number]) {
+  if (!b.basketsDue) return "No baskets due";
+  if (b.packableNow >= b.basketsDue) return "All components available";
+  if (b.packableInHorizon >= b.basketsDue) return "Waiting for usable stock";
+  return "Review stock and inbound deliveries";
+}
 
 function report(message: string, kind = "info", target = "#notice") {
   $(target).innerHTML = `<div class="notice ${kind}">${e(message)}</div>`;
@@ -56,13 +76,19 @@ function errorText(error: unknown): string {
 }
 function renderClock() {
   $("#clock").innerHTML =
-    `${businessDate ? `<time datetime="${e(businessDate)}">${dateLabel(businessDate)}</time>` : "Business date unavailable"} <span class="clock-tag">${__FIXTURES__ ? "Fixture review / demo clock" : __DEMO_CLOCK__ ? "Demo business clock" : "Business clock"}</span>`;
+    `${plan?.planDate && plan?.snapshotDate ? `${dayLabel(plan.planDate)} - data as of ${dayLabel(plan.snapshotDate)} close` : businessDate ? `<time datetime="${e(businessDate)}">${dateLabel(businessDate)}</time>` : "Business date unavailable"} <span class="clock-tag">${__FIXTURES__ ? "Fixture review / demo clock" : __DEMO_CLOCK__ ? "Demo business clock" : "Business clock"}</span>`;
 }
 function renderOverview() {
   if (!plan) return;
   const t = plan.totals;
+  const h = plan.headline;
+  const headline = h ? `<dl class="headline" aria-label="Monday priorities">${[
+    ["Ready to pack today", n(h.packReadyToday)], ["Baskets due this week", n(h.basketsDueThisWeek)],
+    ["Will expire unused", money(h.wasteValue)], ["Open POs not needed yet", money(h.unneededPoValue)],
+    ["Value at risk", money(h.valueAtRisk)],
+  ].map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("")}</dl>` : "";
   $("#overview").innerHTML =
-    `<div class="brief"><p class="brief-line">Today you can pack <strong>${n(t.basketsPackableNow)}</strong> of <strong>${n(t.basketsDue)}</strong> baskets due. <span class="risk">${money(t.valueAtRisk)} at risk.</span></p><div class="brief-bottom"><span>Orders due through <strong>${dateLabel(addDays(plan.asOf, plan.horizonDays))}</strong>, including overdue orders</span><span><strong>${n(t.ordersPackable)}</strong> of ${n(t.ordersDue)} orders packable</span></div><div class="capacity" role="img" aria-label="${n(t.basketsPackableNow)} of ${n(t.basketsDue)} baskets packable now"><span style="width:${Math.min(100, (100 * t.basketsPackableNow) / Math.max(1, t.basketsDue))}%"></span></div></div>`;
+    `${headline}<div class="brief"><p class="brief-line">Today you can pack <strong>${n(t.basketsPackableNow)}</strong> of <strong>${n(t.basketsDue)}</strong> baskets due. <span class="risk">${money(t.valueAtRisk)} at risk.</span></p><div class="brief-bottom"><span>Orders due through <strong>${dateLabel(addDays(businessDate || plan.asOf, plan.horizonDays))}</strong>, including overdue orders</span><span><strong>${n(t.ordersPackable)}</strong> of ${n(t.ordersDue)} orders packable</span></div><div class="capacity" role="img" aria-label="${n(t.basketsPackableNow)} of ${n(t.basketsDue)} baskets packable now"><span style="width:${Math.min(100, (100 * t.basketsPackableNow) / Math.max(1, t.basketsDue))}%"></span></div></div>`;
 }
 async function loadPlan(announce = false) {
   if (loadingPlan) return;
@@ -71,7 +97,7 @@ async function loadPlan(announce = false) {
   $<HTMLButtonElement>("#refresh").disabled = true;
   try {
     plan = await api<Plan>("/pack-plan");
-    businessDate = plan.asOf;
+    businessDate = plan.planDate || plan.asOf;
     renderClock();
     renderOverview();
     await renderView();
@@ -123,11 +149,11 @@ async function renderView() {
       '<section class="panel"><h2>While the plan is connecting</h2><p>Use Lot lookup to find the oldest eligible stock, or open the native IRIS BI dashboard below.</p></section>';
     return;
   }
-  const blockers = plan.blockers
+  const blockers = decisions()
     .filter((b) => b.status !== "closed")
     .sort((a, b) => b.valueAtRisk - a.valueAtRisk);
   $("#workspace").innerHTML =
-    `<div class="plan-layout"><section aria-labelledby="baskets-heading"><div class="section-heading"><div><p class="eyebrow">ON THE PACKING FLOOR</p><h2 id="baskets-heading">Eight baskets. One plan.</h2></div><span class="muted">${plan.horizonDays}-day horizon</span></div><div class="basket-grid">${plan.baskets.map((b) => `<article class="basket-card ${b.packableNow >= b.basketsDue ? "ready" : ""}"><div class="basket-label"><span>${e(b.productId)}</span><span>${b.packableNow >= b.basketsDue ? "Ready to pack" : `${n(b.basketsDue)} due`}</span></div><h3>${e(b.name)}</h3><div class="basket-now"><strong>${n(b.packableNow)}</strong><span>packable now</span></div><dl class="basket-metrics"><div><dt>Due</dt><dd>${n(b.basketsDue)}</dd></div><div><dt>In horizon</dt><dd>${n(b.packableInHorizon)}</dd></div><div><dt>Shortfall</dt><dd class="${b.shortfall ? "risk" : ""}">${n(b.shortfall)}</dd></div></dl>${b.bottleneck ? `<div class="bottleneck"><strong>${e(b.bottleneck.name)}</strong><p>${e(reasons[b.bottleneck.reason] || b.bottleneck.reason.replaceAll("-", " "))}</p><details><summary>Why this basket is short</summary><p>${e(b.bottleneck.detail)}</p></details></div>` : '<div class="bottleneck"><strong>All components available</strong><p>Start with the oldest eligible lots.</p></div>'}</article>`).join("")}</div><p class="footnote">Shortfall is what remains unfilled at the end of the horizon. Shared components are allocated once, in order priority.</p></section><aside class="blockers panel" aria-labelledby="blockers-heading"><p class="eyebrow">SAM'S NEXT MOVES</p><h2 id="blockers-heading">Clear the blockers</h2><p class="muted">Highest value at risk first. Review the cause, then choose an action.</p>${blockers.length ? blockers.map((b, i) => `<button class="blocker" type="button" data-blocker="${e(b.issueUid)}"><span class="blocker-rank">${String(i + 1).padStart(2, "0")}</span><span class="blocker-info"><strong>${e(b.title)}</strong><span>${n(b.affectedOrders)} orders / ${b.affectedBaskets.length} basket types</span><span class="blocker-value">${money(b.valueAtRisk)} at risk</span><span class="review-label">Review options</span></span></button>`).join("") : '<div class="empty"><h3>No open blockers</h3><p>The current plan has no decisions waiting for you.</p></div>'}<p class="footnote">Blocker impacts can overlap. The total above comes from the packing plan.</p></aside></div><section id="simulation" class="panel simulation-panel" aria-label="Decision comparison"><p class="loading">Loading the Christmas outlook...</p></section>`;
+    `<div class="plan-layout"><section aria-labelledby="baskets-heading"><div class="section-heading"><div><p class="eyebrow">ON THE PACKING FLOOR</p><h2 id="baskets-heading">Baskets on the plan</h2></div><span class="muted">${plan.horizonDays}-day horizon</span></div><div class="basket-grid">${plan.baskets.map((b) => `<article class="basket-card ${b.packableNow >= b.basketsDue ? "ready" : ""}"><div class="basket-label"><span>${e(b.productId)}</span><span>${b.packableNow >= b.basketsDue ? "Ready to pack" : `${n(b.basketsDue)} due`}</span></div><h3>${e(b.name)}</h3><div class="basket-now"><strong>${n(b.packableNow)}</strong><span>packable now</span></div><dl class="basket-metrics"><div><dt>Due</dt><dd>${n(b.basketsDue)}</dd></div><div><dt>In horizon</dt><dd>${n(b.packableInHorizon)}</dd></div><div><dt>Shortfall</dt><dd class="${b.shortfall ? "risk" : ""}">${n(b.shortfall)}</dd></div></dl>${b.bottleneck ? `<div class="bottleneck"><strong>${e(b.bottleneck.name)}</strong><p>${e(reasons[b.bottleneck.reason] || b.bottleneck.reason.replaceAll("-", " "))}</p><details><summary>Why this basket is short</summary><p>${e(b.bottleneck.detail)}</p></details></div>` : `<div class="bottleneck"><strong>${basketAvailability(b)}</strong><p>${b.packableNow >= b.basketsDue ? "Start with the oldest eligible lots." : "Horizon quantities include expected receipts, not just stock on hand."}</p></div>`}</article>`).join("") || '<div class="empty"><h3>No baskets due in this horizon</h3><p>Review stock and buying decisions while there is no packing demand.</p></div>'}</div><p class="footnote">Shortfall is what remains unfilled at the end of the horizon. Shared components are allocated once, in order priority.</p></section><aside class="blockers panel" aria-labelledby="blockers-heading"><p class="eyebrow">SAM'S NEXT MOVES</p><h2 id="blockers-heading">Decisions to review</h2><p class="muted">Highest value at risk first. Review the cause, then choose an action.</p>${blockers.length ? blockers.map((b, i) => `<button class="blocker decision-${decisionKind(b.type).kind}" type="button" data-blocker="${e(b.issueUid)}"><span class="blocker-rank">${String(i + 1).padStart(2, "0")}</span><span class="blocker-info"><span class="decision-kind">${decisionKind(b.type).label}</span><strong>${e(b.title)}</strong><span>${n(b.affectedOrders)} orders / ${(b.affectedBaskets || []).length} basket ${(b.affectedBaskets || []).length === 1 ? "type" : "types"}</span><span class="blocker-value">${money(b.valueAtRisk)} at risk</span><span class="review-label">Review options</span></span></button>`).join("") : '<div class="empty"><h3>No open blockers</h3><p>The current plan has no decisions waiting for you.</p></div>'}<p class="footnote">Decision impacts can overlap. The total above comes from the packing plan.</p></aside></div><section id="simulation" class="panel simulation-panel" aria-label="Decision comparison"><p class="loading">Loading the Christmas outlook...</p></section>`;
   document
     .querySelectorAll<HTMLButtonElement>("[data-blocker]")
     .forEach((b) =>
@@ -137,9 +163,7 @@ async function renderView() {
       ),
     );
   try {
-    const query =
-      "?from=2026-12-11&to=2026-12-24" +
-      (businessDate ? `&asOf=${businessDate}` : "");
+    const query = businessDate ? `?asOf=${businessDate}` : "?";
     const [without, withDecisions] = await Promise.all([
       api<Simulation>("/simulate" + query + "&policy=none"),
       api<Simulation>("/simulate" + query + "&policy=recommended"),
@@ -169,13 +193,21 @@ async function openBlocker(
   try {
     const version = plan?.planVersion;
     const query = businessDate ? `?asOf=${businessDate}` : "";
-    const detail = await api<BlockerDetail>(
-      "/blockers/" + encodeURIComponent(uid) + query,
-    );
+    panelResource = plan?.decisions !== undefined ? "/decisions/" : "/blockers/";
+    let detail: BlockerDetail;
+    try {
+      detail = await api<BlockerDetail>(panelResource + encodeURIComponent(uid) + query);
+    } catch (error) {
+      // The transition contract guarantees the old detail endpoint, not a new one.
+      if (panelResource !== "/decisions/" || !(error instanceof ApiError) || error.status !== 404) throw error;
+      detail = await api<BlockerDetail>("/blockers/" + encodeURIComponent(uid) + query);
+    }
+    detail.options ??= [];
+    detail.affectedOrderList ??= [];
     if (sequence !== panelSequence || !dialog.open) return;
     panelVersion = version;
     $("#blocker-content").innerHTML =
-      `<h2 id="blocker-title">${e(detail.title)}</h2><p class="panel-risk">${money(detail.valueAtRisk)} at risk <span>/ ${n(detail.affectedOrders)} orders</span></p><section><h3>What is holding us up</h3><p>${e(detail.rootCause)}</p><p class="muted">${e(detail.impact)}</p></section><section><h3>What this holds up</h3><div id="graph-area"><p class="loading">Loading the impact flow...</p></div></section><section><h3>Choose the next move</h3><p class="muted">One decision updates reservations and the packing plan.</p><div class="options">${detail.options.map((o) => `<article class="option ${o.recommended ? "recommended" : ""}"><div class="option-label">Option ${e(o.option)} ${o.recommended ? '<span class="pill">Recommended</span>' : ""}</div><h4>${e(o.name)}</h4><p>${e(o.description)}</p><dl><div><dt>Cost</dt><dd>${money(o.costImpact)}</dd></div><div><dt>Value saved</dt><dd>${money(o.savedValue)}</dd></div><div><dt>Baskets saved</dt><dd>${n(o.savedBaskets)}</dd></div></dl><button type="button" class="primary" data-decide="${e(o.option)}" aria-label="Decide: ${e(o.name)}" ${detail.status === "closed" || !panelVersion ? "disabled" : ""}>${detail.status === "closed" ? "Resolved" : "Decide"}</button></article>`).join("")}</div></section><details><summary>Orders affected (${detail.affectedOrderList.length} shown, up to 50)</summary><div class="table-scroll" tabindex="0"><table><thead><tr><th>Order / store</th><th>Basket</th><th>Qty</th><th>Ship by</th><th>Value</th></tr></thead><tbody>${detail.affectedOrderList.map((o) => `<tr><th>${e(o.orderId)}<small>${e(o.customer)}</small></th><td>${e(o.basket)}</td><td>${n(o.qty)}</td><td>${e(o.requestedShipDate)}</td><td>${money(o.value)}</td></tr>`).join("")}</tbody></table></div></details><div class="native-links"><a href="/csp/sys/exp/%25CSP.UI.Portal.SQL.Home.zen?$NAMESPACE=SC" target="_blank" rel="noopener">SCO issue in Management Portal</a><a href="/csp/sc/EnsPortal.MessageViewer.zen?$NAMESPACE=SC" target="_blank" rel="noopener">Find analysis Visual Trace</a></div><p class="footnote">Issue UID: <code>${e(uid)}</code>. In the portal, find this UID in SC_Data.Issue. In the message viewer, filter the analysis request by issueId, then open its session Visual Trace.</p>`;
+      `<p class="decision-kind decision-${decisionKind(detail.type).kind}">${decisionKind(detail.type).label}</p><h2 id="blocker-title">${e(detail.title)}</h2><p class="panel-risk">${money(detail.valueAtRisk)} at risk <span>/ ${n(detail.affectedOrders)} orders</span></p><section><h3>What needs attention</h3><p>${e(detail.rootCause)}</p><p class="muted">${e(detail.impact)}</p></section><section><h3>Where the impact lands</h3><div id="graph-area"><p class="loading">Loading the impact flow...</p></div></section><section><h3>Choose the next move</h3><p class="muted">The selected action updates the plan through the SCO workflow.</p><div class="options">${detail.options.map((o) => `<article class="option ${o.recommended ? "recommended" : ""}"><div class="option-label">Option ${e(o.option)} ${o.recommended ? '<span class="pill">Recommended</span>' : ""}</div><h4>${e(o.name)}</h4><p>${e(o.description)}</p><dl><div><dt>Cost</dt><dd>${money(o.costImpact)}</dd></div><div><dt>Value recovered</dt><dd>${money(o.savedValue)}</dd></div>${o.savedBaskets !== undefined ? `<div><dt>Baskets recovered</dt><dd>${n(o.savedBaskets)}</dd></div>` : ""}</dl><button type="button" class="primary" data-decide="${e(o.option)}" aria-label="Decide: ${e(o.name)}" ${detail.status === "closed" || !panelVersion ? "disabled" : ""}>${detail.status === "closed" ? "Resolved" : "Decide"}</button></article>`).join("")}</div></section><details><summary>Orders affected (${detail.affectedOrderList.length} shown, up to 50)</summary><div class="table-scroll" tabindex="0"><table><thead><tr><th>Order / store</th><th>Basket</th><th>Qty</th><th>Ship by</th><th>Value</th></tr></thead><tbody>${detail.affectedOrderList.map((o) => `<tr><th>${e(o.orderId)}<small>${e(o.customer)}</small></th><td>${e(o.basket)}</td><td>${n(o.qty)}</td><td>${e(o.requestedShipDate)}</td><td>${money(o.value)}</td></tr>`).join("")}</tbody></table></div></details><div class="native-links"><a href="/csp/sys/exp/%25CSP.UI.Portal.SQL.Home.zen?$NAMESPACE=SC" target="_blank" rel="noopener">SCO issue in Management Portal</a><a href="/csp/sc/EnsPortal.MessageViewer.zen?$NAMESPACE=SC" target="_blank" rel="noopener">Find analysis Visual Trace</a></div><p class="footnote">Issue UID: <code>${e(uid)}</code>. In the portal, find this UID in SC_Data.Issue. In the message viewer, filter the analysis request by issueId, then open its session Visual Trace.</p>`;
     document
       .querySelectorAll<HTMLButtonElement>("[data-decide]")
       .forEach((button) =>
@@ -216,7 +248,7 @@ async function decide(uid: string, option: string) {
   report("Saving your decision...", "info", "#decision-status");
   try {
     const result = await api<Decision>(
-      "/blockers/" +
+      panelResource +
         encodeURIComponent(uid) +
         "/decide" +
         (businessDate ? "?asOf=" + businessDate : ""),
@@ -236,13 +268,15 @@ async function decide(uid: string, option: string) {
       );
       return;
     }
-    if (dialog.open && selectedUid === uid)
-      await openBlocker(uid, undefined, true);
+    if (dialog.open && selectedUid === uid) {
+      if (decisions().some(b => b.issueUid === uid)) await openBlocker(uid, undefined, true);
+      else $("#blocker-content").innerHTML = '<h2 id="blocker-title">Decision completed</h2><p>The current plan no longer needs this decision. Close this panel to review the remaining work.</p>';
+    }
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) {
       panelVersion = undefined;
       const message =
-        "The plan changed while you were reviewing it. Nothing was applied. We reloaded the plan and options; review the new numbers and choose again.";
+        "The plan changed while you were reviewing it. We reloaded the plan and options; review the new numbers and choose again.";
       try {
         await loadPlan();
         if (dialog.open && selectedUid === uid)
@@ -251,7 +285,7 @@ async function decide(uid: string, option: string) {
         report(message, "warning");
       } catch {
         report(
-          "The plan changed and could not be reloaded. No decision was applied. Close this panel and refresh before trying again.",
+          "The plan changed and could not be reloaded. Close this panel and refresh before trying again.",
           "error",
           "#decision-status",
         );
@@ -294,7 +328,7 @@ async function renderPick(sequence: number) {
                 .join("")}</tbody></table></div></section>`,
           )
           .join("") ||
-        '<div class="empty"><h3>No reserved lots to pick yet</h3><p>Review the blockers and make a decision to create reservations.</p></div>'
+        '<div class="empty"><h3>No eligible picks for today</h3><p>No physical pick lines are available. Review stock and pending decisions in the plan.</p></div>'
       }<p class="footnote">Checkmarks are a temporary checklist on this screen. They do not post stock movements. Plan version: ${e(picks.planVersion)}</p></section>`;
     $("#print").addEventListener("click", () => window.print());
   } catch (error) {
@@ -388,4 +422,5 @@ dialog.addEventListener("close", () => {
   if (returnFocus?.isConnected) returnFocus.focus();
   else $("#refresh").focus();
 });
+if (__FIXTURES__) $("#logout").hidden = true;
 void loadPlan().catch(() => {});
