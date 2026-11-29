@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="Cache" version="25">
+  <Document name="basketready.ZPM">
+    <Module>
+      <Name>basketready</Name>
+      <Version>0.1.0</Version>
+      <Description>Warehouse analytics, FEFO and humidity workflows for Supply Chain Orchestrator.</Description>
+      <Packaging>module</Packaging>
+      <SourcesRoot>src</SourcesRoot>
+      <!-- Compile only the bootstrap before SCO creates the weather data classes. -->
+      <Resource Name="BasketReady.Install.IPM.CLS"/>
+      <FileCopy Name="src/" Target="${mgrdir}basketready/src/"/>
+      <FileCopy Name="data/" Target="${mgrdir}basketready/data/"/>
+      <Invoke Class="BasketReady.Install.IPM" Method="Run" Phase="Activate" When="After" CheckStatus="true">
+        <Arg>${mgrdir}basketready</Arg>
+      </Invoke>
+    </Module>
+  </Document>
+</Export>
