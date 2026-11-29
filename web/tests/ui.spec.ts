@@ -12,21 +12,21 @@ test("desktop plan, stale decision, refreshed numbers, graph and print list", as
   await expect(page.locator(".brief-line")).toContainText("5,200");
   await expect(page.locator(".brief-line")).toContainText("$31,250.50");
   await expect(page.locator(".simulation")).toBeVisible();
-  await page.screenshot({ path: "screenshots/desktop-plan.png" });
+  await page.screenshot({ animations: "disabled", path: "screenshots/fixtures/desktop-plan.png" });
   const blockerButtons = page.locator("[data-blocker]");
   await expect(blockerButtons).toHaveCount(3);
   await blockerButtons.first().click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.locator(".graph")).toBeVisible();
   await expect(page.locator(".option")).toHaveCount(3);
-  await page.screenshot({ path: "screenshots/desktop-decision.png" });
+  await page.screenshot({ animations: "disabled", path: "screenshots/fixtures/desktop-decision.png" });
   const post1 = page.waitForResponse(
     (r) => r.url().includes("/decide") && r.request().method() === "POST",
   );
   await page.locator('[data-decide="A"]').click();
   expect((await post1).status()).toBe(409);
   await expect(page.locator("#decision-status")).toContainText(
-    "Nothing was applied",
+    "We reloaded",
   );
   await expect(page.locator(".brief-line")).toContainText("3,810");
   const post2 = page.waitForResponse(
@@ -57,8 +57,8 @@ test("desktop plan, stale decision, refreshed numbers, graph and print list", as
   await page.emulateMedia({ media: "print" });
   await expect(page.locator(".masthead")).not.toBeVisible();
   await expect(page.locator(".pick-list")).toBeVisible();
-  await page.screenshot({
-    path: "screenshots/pick-list-print.png",
+  await page.screenshot({ animations: "disabled",
+    path: "screenshots/fixtures/pick-list-print.png",
     fullPage: true,
   });
   await page.emulateMedia({ media: "screen" });
@@ -75,12 +75,12 @@ test("phone layout, theme, lot lookup and keyboard focus", async ({ page }) => {
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
-  await page.screenshot({ path: "screenshots/phone-plan.png" });
+  await page.screenshot({ animations: "disabled", path: "screenshots/fixtures/phone-plan.png" });
   await page.getByRole("button", { name: "Switch to dark theme" }).click();
   await page.locator("[data-blocker]").first().click();
   await expect(page.locator(".graph")).toBeVisible();
   await page.locator(".option").first().scrollIntoViewIfNeeded();
-  await page.screenshot({ path: "screenshots/phone-decision-dark.png" });
+  await page.screenshot({ animations: "disabled", path: "screenshots/fixtures/phone-decision-dark.png" });
   await page.keyboard.press("Tab");
   expect(
     await page.evaluate(() =>
@@ -101,12 +101,17 @@ test("phone layout, theme, lot lookup and keyboard focus", async ({ page }) => {
     ),
   ).toBe(true);
   await page.locator("#lot-result").scrollIntoViewIfNeeded();
-  await page.screenshot({ path: "screenshots/phone-lot-dark.png" });
+  await page.screenshot({ animations: "disabled", path: "screenshots/fixtures/phone-lot-dark.png" });
   await page.getByLabel("Component ID").fill("unknown");
   await page.getByRole("button", { name: "Find eligible lot" }).click();
   await expect(page.locator("#lot-result")).toContainText(
     "fixture covers PART004",
   );
+  await page.getByRole('button', { name: "Today's pick list", exact: true }).click();
+  await expect(page.locator('thead').first()).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  expect(await page.locator('thead th').first().evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(255, 255, 255)');
+  await page.emulateMedia({ media: 'screen' });
 });
 
 test("live-style missing endpoints and independent graph failure remain usable", async ({
@@ -160,7 +165,7 @@ test("empty plan, escaped server text and invalid decision options", async ({
     .getByRole("button", { name: "Today's pick list", exact: true })
     .click();
   await expect(page.locator(".pick-list")).toContainText(
-    "No reserved lots to pick yet",
+    "No eligible picks for today",
   );
   await expect(
     page.getByRole("button", { name: "Print pick list" }),
@@ -243,4 +248,89 @@ test('light and dark semantic text colors meet normal-text contrast', async ({ p
     });
     for (const { pair, ratio } of ratios) expect(ratio, `${theme}: ${pair}`).toBeGreaterThanOrEqual(4.5);
   }
+});
+
+test('Monday headline and four decision types use the unified routes', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/?scenario=monday');
+  await expect(page.locator('#clock')).toContainText('Monday, Dec 14 - data as of Friday, Dec 11 close');
+  await expect(page.locator('.headline > div')).toHaveCount(5);
+  await expect(page.locator('.headline')).toContainText('$134,890.75');
+  await expect(page.locator('[data-blocker]')).toHaveCount(4);
+  await page.screenshot({ animations: "disabled", path: 'screenshots/fixtures/monday-headline.png' });
+  for (const [kind, label] of [
+    ['shortage', 'Not enough to pack'], ['waste', 'Will expire before it ships'],
+    ['buying', 'Order arrives when we cannot use it'], ['humidity', 'Damp warehouse'],
+  ]) {
+    await page.locator(`[data-blocker="REVIEW-${kind}"]`).click();
+    await expect(page.locator('#blocker-content > .decision-kind')).toHaveText(label);
+    await expect(page.locator('.graph')).toBeVisible();
+    await page.screenshot({ animations: "disabled", path: `screenshots/fixtures/${kind}-decision.png` });
+    await page.keyboard.press('Escape');
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Switch to dark theme' }).click();
+  await page.screenshot({ animations: "disabled", path: 'screenshots/fixtures/monday-phone-dark.png' });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.locator('[data-blocker="REVIEW-waste"]').click();
+  const first = page.waitForResponse(r => r.url().includes('/decisions/REVIEW-waste/decide'));
+  await page.locator('[data-decide="A"]').click();
+  expect((await first).status()).toBe(409);
+  await expect(page.locator('#decision-status')).toContainText('We reloaded');
+  const second = page.waitForResponse(r => r.url().includes('/decisions/REVIEW-waste/decide'));
+  await page.locator('[data-decide="A"]').click();
+  expect((await second).status()).toBe(200);
+  await expect(page.locator('#decision-status')).toContainText('recorded');
+});
+
+test('empty unified list wins over legacy blockers and missing headline values stay unknown', async ({ page, request }) => {
+  const plan = await (await request.get('/api/basketready/v1/pack-plan')).json();
+  plan.decisions = [];
+  plan.headline = { packReadyToday: 0, wasteValue: 0.01, valueAtRisk: null };
+  plan.baskets = [];
+  await page.route('**/pack-plan', r => r.fulfill({ json: plan }));
+  await page.goto('/');
+  await expect(page.locator('[data-blocker]')).toHaveCount(0);
+  await expect(page.locator('.blockers')).toContainText('No open blockers');
+  await expect(page.locator('.headline')).toContainText('$0.01');
+  await expect(page.locator('.headline')).toContainText('Not available');
+  await expect(page.locator('.basket-grid')).toContainText('No baskets due in this horizon');
+  await expect(page.locator('body')).not.toContainText('NaN');
+});
+
+for (const orderCount of [1, 30]) {
+  test(`readable impact graph for ${orderCount} orders, long labels and large numbers`, async ({ page, request }) => {
+    const plan = await (await request.get('/api/basketready/v1/pack-plan')).json();
+    plan.baskets[0].name = 'A very long seasonal basket name with individually wrapped gingerbread and chocolate cookies';
+    plan.baskets[0].packableNow = 12345678.987654;
+    plan.blockers = Array.from({ length: 30 }, (_, i) => ({ ...plan.blockers[0], issueUid: i ? `review-${i}` : plan.blockers[0].issueUid }));
+    const orders = Array.from({ length: orderCount }, (_, i) => ({ id: `o-${i}`, type: 'order', label: `LongOrderIdentifierWithoutSpaces${i}AndMoreText`, value: 1 }));
+    const graph = { valueAtRisk: 99999999.99,
+      nodes: [{ id: 'basket', type: 'basket', label: 'Chocolate gift basket', value: orderCount }, ...orders],
+      edges: orders.map(o => ({ from: 'basket', to: o.id, label: 'Required for shipment' })) };
+    await page.route('**/pack-plan', r => r.fulfill({ json: plan }));
+    await page.route('**/graph?*', r => r.fulfill({ json: graph }));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await expect(page.locator('[data-blocker]')).toHaveCount(30);
+    await expect(page.locator('.basket-card').first()).toContainText('12,345,678.99');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.locator('[data-blocker]').first().click();
+    await expect(page.locator('.graph')).toBeVisible();
+    expect(await page.locator('.flow-node.order').count()).toBe(Math.min(orderCount, 4));
+    await page.getByText('Read the flow as text', { exact: true }).click();
+    await expect(page.locator('#graph-area li')).toHaveCount(orderCount);
+    await page.locator('[data-decide="A"]').scrollIntoViewIfNeeded();
+    await expect(page.locator('[data-decide="A"]')).toBeVisible();
+  });
+}
+
+test('unified detail falls back only on 404 while writes keep the new endpoint', async ({ page }) => {
+  await page.route('**/decisions/REVIEW-buying?*', r => r.fulfill({ status: 404, json: { error: 'not-found' } }));
+  await page.goto('/?scenario=monday');
+  await page.locator('[data-blocker="REVIEW-buying"]').click();
+  await expect(page.locator('[data-decide="A"]')).toBeEnabled();
+  const response = page.waitForResponse(r => r.url().includes('/decisions/REVIEW-buying/decide'));
+  await page.locator('[data-decide="A"]').click();
+  expect((await response).status()).toBe(409);
 });

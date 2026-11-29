@@ -1031,6 +1031,7 @@ input[type="checkbox"] {
     --muted: #333;
     --line: #bbb;
     --accent: #000;
+    --subtle: #fff;
     color-scheme: light;
   }
   body {
@@ -1097,3 +1098,33 @@ input[type="checkbox"] {
 }
 
 .chart-scroll { overflow-x: auto; }
+
+/* Decision categories remain readable without color or hover. */
+.headline {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.headline > div { background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 18px; min-width: 0; }
+.headline dt { color: var(--muted); font-size: .85rem; }
+.headline dd { font-size: clamp(1.3rem, 2.2vw, 2rem); font-weight: 750; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.blocker-info .decision-kind, .decision-kind { color: var(--ink); font-size: .78rem; font-weight: 650; border-left: 3px solid var(--muted); padding-left: 8px; margin-bottom: 4px; }
+.decision-shortage .decision-kind, .decision-kind.decision-shortage { border-color: var(--risk); }
+.decision-waste .decision-kind, .decision-kind.decision-waste { border-color: var(--chart-alt); border-left-style: double; border-left-width: 5px; }
+.decision-buying .decision-kind, .decision-kind.decision-buying { border-color: var(--accent); }
+.decision-humidity .decision-kind, .decision-kind.decision-humidity { border-color: var(--focus); border-left-style: dotted; }
+.blocker-info, .basket-card, .headline dd, .option, .panel-risk, #blocker-title { overflow-wrap: anywhere; }
+.graph-scroll { max-height: 360px; overflow: auto; }
+.masthead .brand { margin-right: auto; }
+#logout { min-height: 44px; display: inline-flex; align-items: center; }
+#logout[hidden] { display: none; }
+@media (max-width: 1050px) { .headline { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 520px) {
+  .headline { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .headline > div { padding: 12px; }
+  .masthead { gap: 8px; }
+  #logout { font-size: .85rem; }
+}
+
+#theme { transition: none; }

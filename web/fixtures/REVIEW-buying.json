@@ -1,0 +1,43 @@
+{
+  "issueUid": "REVIEW-buying",
+  "status": "workflow",
+  "type": "buying",
+  "title": "Golden Oven delivery is ahead of demand",
+  "componentId": "PART004",
+  "affectedBaskets": [
+    "PROD001",
+    "PROD004",
+    "PROD008"
+  ],
+  "affectedOrders": 52,
+  "valueAtRisk": 14700,
+  "options": [
+    {
+      "option": "A",
+      "name": "Postpone delivery to Jan 4",
+      "description": "Ask the supplier to move the delivery to the next demand window.",
+      "costImpact": 0,
+      "savedValue": 8100,
+      "recommended": true
+    },
+    {
+      "option": "B",
+      "name": "Reduce quantity to 120",
+      "description": "Record a smaller purchase order after supplier confirmation.",
+      "costImpact": 0,
+      "savedValue": 6100,
+      "recommended": false
+    },
+    {
+      "option": "C",
+      "name": "Keep as is",
+      "description": "Accept the current delivery and its projected unused stock.",
+      "costImpact": 0,
+      "savedValue": 0,
+      "recommended": false
+    }
+  ],
+  "rootCause": "Eligible stock and earlier receipts already cover projected demand before these units become unusable.",
+  "impact": "52 store orders depend on this component. $14,700.00 is at risk across 3 basket types.",
+  "affectedOrderList": []
+}

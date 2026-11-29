@@ -19,8 +19,8 @@ export default defineConfig(({ mode }) => ({
     ...(mode !== "fixtures"
       ? {
           proxy: {
-            "/api": process.env.BR_API_TARGET || "http://127.0.0.1:52783",
-            "/csp": process.env.BR_API_TARGET || "http://127.0.0.1:52783",
+            "/api": process.env.BR_API_TARGET || "http://127.0.0.1:52785",
+            "/csp": process.env.BR_API_TARGET || "http://127.0.0.1:52785",
           },
         }
       : {}),

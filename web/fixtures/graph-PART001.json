@@ -3,7 +3,7 @@
     {
       "id": "shipment",
       "type": "shipment",
-      "label": "PO review / fresh stock",
+      "label": "Inbound supplier delivery",
       "value": 320
     },
     {

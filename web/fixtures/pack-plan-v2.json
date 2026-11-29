@@ -1,0 +1,955 @@
+{
+  "asOf": "2026-12-14",
+  "horizonDays": 7,
+  "planVersion": "fixture-v1",
+  "totals": {
+    "ordersDue": 412,
+    "ordersPackable": 301,
+    "basketsDue": 5200,
+    "basketsPackableNow": 3810,
+    "basketsPackableInHorizon": 4620,
+    "valueDue": 182340,
+    "valueAtRisk": 31250.5
+  },
+  "baskets": [
+    {
+      "productId": "PROD001",
+      "name": "Classic Holiday Cookie Basket",
+      "basketsDue": 640,
+      "packableNow": 410,
+      "packableInHorizon": 590,
+      "shortfall": 50,
+      "valueAtRisk": 2150,
+      "bottleneck": {
+        "componentId": "PART004",
+        "name": "Gingerbread Cookies (10 ct)",
+        "reason": "late-inbound",
+        "detail": "Golden Oven Bakery has 320 units inbound. Risk-adjusted arrival is Dec 16; packing needs them sooner."
+      },
+      "components": [
+        {
+          "componentId": "PART003",
+          "qtyPerBasket": 2.0,
+          "eligibleNow": 820.0,
+          "inboundInHorizon": 360.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART004",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 410.0,
+          "inboundInHorizon": 180.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART006",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 410.0,
+          "inboundInHorizon": 180.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART009",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 410.0,
+          "inboundInHorizon": 180.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART016",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 410.0,
+          "inboundInHorizon": 180.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "productId": "PROD002",
+      "name": "Peppermint Lovers Basket",
+      "basketsDue": 760,
+      "packableNow": 540,
+      "packableInHorizon": 680,
+      "shortfall": 80,
+      "valueAtRisk": 3840,
+      "bottleneck": {
+        "componentId": "PART001",
+        "name": "Candy Canes (12 ct)",
+        "reason": "humidity-hold",
+        "detail": "Candy canes in Zone B are on humidity hold. Inspect and release stock before packing."
+      },
+      "components": [
+        {
+          "componentId": "PART001",
+          "qtyPerBasket": 2.0,
+          "eligibleNow": 1080.0,
+          "inboundInHorizon": 280.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART002",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 540.0,
+          "inboundInHorizon": 140.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART009",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 540.0,
+          "inboundInHorizon": 140.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART016",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 540.0,
+          "inboundInHorizon": 140.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "productId": "PROD003",
+      "name": "Chocolate Deluxe Basket",
+      "basketsDue": 800,
+      "packableNow": 570,
+      "packableInHorizon": 710,
+      "shortfall": 90,
+      "valueAtRisk": 5670,
+      "bottleneck": {
+        "componentId": "PART015",
+        "name": "Chocolate Covered Pretzels (8 oz)",
+        "reason": "shelf-life",
+        "detail": "300 chocolate pretzel bags expire within 21 days and cannot be used. Fresh stock is due Dec 18."
+      },
+      "components": [
+        {
+          "componentId": "PART007",
+          "qtyPerBasket": 2.0,
+          "eligibleNow": 1140.0,
+          "inboundInHorizon": 280.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART008",
+          "qtyPerBasket": 3.0,
+          "eligibleNow": 1710.0,
+          "inboundInHorizon": 420.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART015",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 570.0,
+          "inboundInHorizon": 140.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 300
+            }
+          ]
+        },
+        {
+          "componentId": "PART002",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 570.0,
+          "inboundInHorizon": 140.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART016",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 570.0,
+          "inboundInHorizon": 140.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "productId": "PROD004",
+      "name": "Gingerbread House Kit Basket",
+      "basketsDue": 520,
+      "packableNow": 310,
+      "packableInHorizon": 460,
+      "shortfall": 60,
+      "valueAtRisk": 2820,
+      "bottleneck": {
+        "componentId": "PART004",
+        "name": "Gingerbread Cookies (10 ct)",
+        "reason": "late-inbound",
+        "detail": "Golden Oven Bakery has 320 units inbound. Risk-adjusted arrival is Dec 16; packing needs them sooner."
+      },
+      "components": [
+        {
+          "componentId": "PART005",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 310.0,
+          "inboundInHorizon": 150.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART004",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 310.0,
+          "inboundInHorizon": 150.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART001",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 310.0,
+          "inboundInHorizon": 150.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART016",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 310.0,
+          "inboundInHorizon": 150.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "productId": "PROD005",
+      "name": "Nutcracker Nut Sampler",
+      "basketsDue": 440,
+      "packableNow": 440,
+      "packableInHorizon": 440,
+      "shortfall": 0,
+      "valueAtRisk": 0,
+      "bottleneck": null,
+      "components": [
+        {
+          "componentId": "PART010",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 440.0,
+          "inboundInHorizon": 0.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART011",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 440.0,
+          "inboundInHorizon": 0.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART012",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 440.0,
+          "inboundInHorizon": 0.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART016",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 440.0,
+          "inboundInHorizon": 0.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "productId": "PROD006",
+      "name": "Fireside Snack Box",
+      "basketsDue": 660,
+      "packableNow": 500,
+      "packableInHorizon": 600,
+      "shortfall": 60,
+      "valueAtRisk": 2700,
+      "bottleneck": {
+        "componentId": "PART015",
+        "name": "Chocolate Covered Pretzels (8 oz)",
+        "reason": "shelf-life",
+        "detail": "300 chocolate pretzel bags expire within 21 days and cannot be used. Fresh stock is due Dec 18."
+      },
+      "components": [
+        {
+          "componentId": "PART013",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 500.0,
+          "inboundInHorizon": 100.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART014",
+          "qtyPerBasket": 2.0,
+          "eligibleNow": 1000.0,
+          "inboundInHorizon": 200.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART015",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 500.0,
+          "inboundInHorizon": 100.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 300
+            }
+          ]
+        },
+        {
+          "componentId": "PART009",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 500.0,
+          "inboundInHorizon": 100.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART016",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 500.0,
+          "inboundInHorizon": 100.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "productId": "PROD007",
+      "name": "Winter Wonderland Grand Basket",
+      "basketsDue": 680,
+      "packableNow": 440,
+      "packableInHorizon": 540,
+      "shortfall": 140,
+      "valueAtRisk": 4340.5,
+      "bottleneck": {
+        "componentId": "PART001",
+        "name": "Candy Canes (12 ct)",
+        "reason": "humidity-hold",
+        "detail": "Candy canes in Zone B are on humidity hold. Inspect and release stock before packing."
+      },
+      "components": [
+        {
+          "componentId": "PART003",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 440.0,
+          "inboundInHorizon": 100.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART007",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 440.0,
+          "inboundInHorizon": 100.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART001",
+          "qtyPerBasket": 2.0,
+          "eligibleNow": 880.0,
+          "inboundInHorizon": 200.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART012",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 440.0,
+          "inboundInHorizon": 100.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART013",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 440.0,
+          "inboundInHorizon": 100.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART005",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 440.0,
+          "inboundInHorizon": 100.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART016",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 440.0,
+          "inboundInHorizon": 100.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "productId": "PROD008",
+      "name": "Office Party Sharing Tray",
+      "basketsDue": 700,
+      "packableNow": 600,
+      "packableInHorizon": 600,
+      "shortfall": 100,
+      "valueAtRisk": 9730,
+      "bottleneck": {
+        "componentId": "PART004",
+        "name": "Gingerbread Cookies (10 ct)",
+        "reason": "late-inbound",
+        "detail": "Golden Oven Bakery has 320 units inbound. Risk-adjusted arrival is Dec 16; packing needs them sooner."
+      },
+      "components": [
+        {
+          "componentId": "PART003",
+          "qtyPerBasket": 3.0,
+          "eligibleNow": 1800.0,
+          "inboundInHorizon": 0.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART004",
+          "qtyPerBasket": 3.0,
+          "eligibleNow": 1800.0,
+          "inboundInHorizon": 0.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART008",
+          "qtyPerBasket": 4.0,
+          "eligibleNow": 2400.0,
+          "inboundInHorizon": 0.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        },
+        {
+          "componentId": "PART015",
+          "qtyPerBasket": 2.0,
+          "eligibleNow": 1200.0,
+          "inboundInHorizon": 0.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 300
+            }
+          ]
+        },
+        {
+          "componentId": "PART016",
+          "qtyPerBasket": 1.0,
+          "eligibleNow": 600.0,
+          "inboundInHorizon": 0.0,
+          "excluded": [
+            {
+              "reason": "expires within 21 days",
+              "qty": 0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "blockers": [
+    {
+      "issueUid": "BR-BLK-PART004-20261211",
+      "status": "workflow",
+      "type": "component-shortage",
+      "title": "Gingerbread Cookies (10 ct) need attention",
+      "componentId": "PART004",
+      "affectedBaskets": [
+        "PROD001",
+        "PROD004",
+        "PROD008"
+      ],
+      "affectedOrders": 52,
+      "valueAtRisk": 14700,
+      "options": [
+        {
+          "option": "A",
+          "name": "Expedite Golden Oven delivery",
+          "description": "Bring 320 fresh packs forward to today; reserve stock for the earliest orders.",
+          "costImpact": 640,
+          "savedValue": 14700,
+          "savedBaskets": 320,
+          "recommended": true
+        },
+        {
+          "option": "B",
+          "name": "Split the Golden Oven delivery",
+          "description": "Bring a partial shipment forward and reserve it for the earliest store orders.",
+          "costImpact": 210,
+          "savedValue": 6100,
+          "savedBaskets": 130,
+          "recommended": false
+        },
+        {
+          "option": "C",
+          "name": "Prioritize earliest store deliveries",
+          "description": "Reserve available stock for overdue and higher-value orders.",
+          "costImpact": 0,
+          "savedValue": 3900,
+          "savedBaskets": 0,
+          "recommended": false
+        }
+      ]
+    },
+    {
+      "issueUid": "BR-BLK-PART015-20261211",
+      "status": "workflow",
+      "type": "component-shortage",
+      "title": "Chocolate Covered Pretzels (8 oz) need attention",
+      "componentId": "PART015",
+      "affectedBaskets": [
+        "PROD003",
+        "PROD006"
+      ],
+      "affectedOrders": 31,
+      "valueAtRisk": 8370,
+      "options": [
+        {
+          "option": "A",
+          "name": "Bring forward fresh pretzel stock",
+          "description": "Expedite a fresh lot with enough shelf life for store delivery.",
+          "costImpact": 480,
+          "savedValue": 8370,
+          "savedBaskets": 240,
+          "recommended": true
+        },
+        {
+          "option": "B",
+          "name": "Re-sequence chocolate orders",
+          "description": "Allocate existing eligible stock to the earliest store deliveries.",
+          "costImpact": 0,
+          "savedValue": 4200,
+          "savedBaskets": 0,
+          "recommended": false
+        }
+      ]
+    },
+    {
+      "issueUid": "BR-BLK-PART001-20261211",
+      "status": "workflow",
+      "type": "component-shortage",
+      "title": "Candy Canes (12 ct) need attention",
+      "componentId": "PART001",
+      "affectedBaskets": [
+        "PROD002",
+        "PROD007"
+      ],
+      "affectedOrders": 28,
+      "valueAtRisk": 8180.5,
+      "options": [
+        {
+          "option": "A",
+          "name": "Inspect and move to the dry zone",
+          "description": "Release only units that pass inspection and reserve them for packing.",
+          "costImpact": 110,
+          "savedValue": 8180.5,
+          "savedBaskets": 180,
+          "recommended": true
+        },
+        {
+          "option": "B",
+          "name": "Keep the hold and wait for fresh stock",
+          "description": "Keep affected units out of the pick list; use the next eligible receipt.",
+          "costImpact": 0,
+          "savedValue": 2200,
+          "savedBaskets": 100,
+          "recommended": false
+        }
+      ]
+    }
+  ],
+  "planDate": "2026-12-14",
+  "snapshotDate": "2026-12-11",
+  "headline": {
+    "packReadyToday": 3810,
+    "basketsDueThisWeek": 5200,
+    "wasteValue": 134890.75,
+    "wasteUnits": 61189,
+    "unneededPoValue": 466125.2,
+    "valueAtRisk": 31250.5
+  },
+  "decisions": [
+    {
+      "issueUid": "REVIEW-shortage",
+      "status": "workflow",
+      "type": "shortage",
+      "title": "Gingerbread Cookies need an earlier delivery",
+      "componentId": "PART004",
+      "affectedBaskets": [
+        "PROD001",
+        "PROD004",
+        "PROD008"
+      ],
+      "affectedOrders": 52,
+      "valueAtRisk": 14700,
+      "options": [
+        {
+          "option": "A",
+          "name": "Expedite Golden Oven delivery",
+          "description": "Bring 320 fresh packs forward to today; reserve stock for the earliest orders.",
+          "costImpact": 640,
+          "savedValue": 14700,
+          "savedBaskets": 320,
+          "recommended": true
+        },
+        {
+          "option": "B",
+          "name": "Split the Golden Oven delivery",
+          "description": "Bring a partial shipment forward and reserve it for the earliest store orders.",
+          "costImpact": 210,
+          "savedValue": 6100,
+          "savedBaskets": 130,
+          "recommended": false
+        },
+        {
+          "option": "C",
+          "name": "Prioritize earliest store deliveries",
+          "description": "Reserve available stock for overdue and higher-value orders.",
+          "costImpact": 0,
+          "savedValue": 3900,
+          "savedBaskets": 0,
+          "recommended": false
+        }
+      ],
+      "rootCause": "An open order needs these cookies before the risk-adjusted delivery date.",
+      "impact": "52 store orders depend on this component. $14,700.00 is at risk across 3 basket types.",
+      "affectedOrderList": [
+        {
+          "orderId": "SO-REVIEW-PART004-1",
+          "customer": "Northside Market",
+          "basket": "Classic Holiday Cookie Basket",
+          "qty": 30,
+          "requestedShipDate": "2026-12-11",
+          "value": 1200
+        },
+        {
+          "orderId": "SO-REVIEW-PART004-2",
+          "customer": "Pine Street Stores",
+          "basket": "Gingerbread House Kit Basket",
+          "qty": 40,
+          "requestedShipDate": "2026-12-11",
+          "value": 1600
+        },
+        {
+          "orderId": "SO-REVIEW-PART004-3",
+          "customer": "Lakeside Grocery",
+          "basket": "Office Party Sharing Tray",
+          "qty": 50,
+          "requestedShipDate": "2026-12-11",
+          "value": 2000
+        }
+      ]
+    },
+    {
+      "issueUid": "REVIEW-waste",
+      "status": "workflow",
+      "type": "waste",
+      "title": "Chocolate Pretzels will be left on the shelf",
+      "componentId": "PART015",
+      "affectedBaskets": [
+        "PROD003",
+        "PROD006"
+      ],
+      "affectedOrders": 31,
+      "valueAtRisk": 8370,
+      "options": [
+        {
+          "option": "A",
+          "name": "Put it in this week's baskets first",
+          "description": "Move eligible lots ahead in the packing sequence.",
+          "costImpact": 0,
+          "savedValue": 4200,
+          "recommended": true
+        },
+        {
+          "option": "B",
+          "name": "Offer to stores as a short-dated promotion",
+          "description": "Record an agreed promotion for the remaining eligible units.",
+          "costImpact": 240,
+          "savedValue": 6100,
+          "recommended": false
+        },
+        {
+          "option": "C",
+          "name": "Donate to the food bank",
+          "description": "Record the donation and remove those units from available stock.",
+          "costImpact": 50,
+          "savedValue": 900,
+          "recommended": false
+        },
+        {
+          "option": "D",
+          "name": "Write off",
+          "description": "Record disposal of the unusable units.",
+          "costImpact": 0,
+          "savedValue": 0,
+          "recommended": false
+        }
+      ],
+      "rootCause": "Projected basket demand will not consume this lot before its remaining shelf life falls to 21 days.",
+      "impact": "31 store orders depend on this component. $8,370.00 is at risk across 2 basket types.",
+      "affectedOrderList": []
+    },
+    {
+      "issueUid": "REVIEW-buying",
+      "status": "workflow",
+      "type": "buying",
+      "title": "Golden Oven delivery is ahead of demand",
+      "componentId": "PART004",
+      "affectedBaskets": [
+        "PROD001",
+        "PROD004",
+        "PROD008"
+      ],
+      "affectedOrders": 52,
+      "valueAtRisk": 14700,
+      "options": [
+        {
+          "option": "A",
+          "name": "Postpone delivery to Jan 4",
+          "description": "Ask the supplier to move the delivery to the next demand window.",
+          "costImpact": 0,
+          "savedValue": 8100,
+          "recommended": true
+        },
+        {
+          "option": "B",
+          "name": "Reduce quantity to 120",
+          "description": "Record a smaller purchase order after supplier confirmation.",
+          "costImpact": 0,
+          "savedValue": 6100,
+          "recommended": false
+        },
+        {
+          "option": "C",
+          "name": "Keep as is",
+          "description": "Accept the current delivery and its projected unused stock.",
+          "costImpact": 0,
+          "savedValue": 0,
+          "recommended": false
+        }
+      ],
+      "rootCause": "Eligible stock and earlier receipts already cover projected demand before these units become unusable.",
+      "impact": "52 store orders depend on this component. $14,700.00 is at risk across 3 basket types.",
+      "affectedOrderList": []
+    },
+    {
+      "issueUid": "REVIEW-humidity",
+      "status": "workflow",
+      "type": "humidity",
+      "title": "Inspect moisture-sensitive stock in Zone B",
+      "componentId": "PART001",
+      "affectedBaskets": [
+        "PROD002",
+        "PROD007"
+      ],
+      "affectedOrders": 28,
+      "valueAtRisk": 8180.5,
+      "options": [
+        {
+          "option": "A",
+          "name": "Inspect and move to the dry zone",
+          "description": "Release only units that pass inspection and reserve them for packing.",
+          "costImpact": 110,
+          "savedValue": 8180.5,
+          "savedBaskets": 180,
+          "recommended": true
+        },
+        {
+          "option": "B",
+          "name": "Keep the hold and wait for fresh stock",
+          "description": "Keep affected units out of the pick list; use the next eligible receipt.",
+          "costImpact": 0,
+          "savedValue": 2200,
+          "savedBaskets": 100,
+          "recommended": false
+        }
+      ],
+      "rootCause": "The weather alert indicates damp conditions. Inspect the warehouse before releasing held lots.",
+      "impact": "28 store orders depend on this component. $8,180.50 is at risk across 2 basket types.",
+      "affectedOrderList": [
+        {
+          "orderId": "SO-REVIEW-PART001-1",
+          "customer": "Northside Market",
+          "basket": "Peppermint Lovers Basket",
+          "qty": 30,
+          "requestedShipDate": "2026-12-11",
+          "value": 1200
+        },
+        {
+          "orderId": "SO-REVIEW-PART001-2",
+          "customer": "Pine Street Stores",
+          "basket": "Winter Wonderland Grand Basket",
+          "qty": 40,
+          "requestedShipDate": "2026-12-11",
+          "value": 1600
+        }
+      ]
+    }
+  ]
+}

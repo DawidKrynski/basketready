@@ -1,0 +1,50 @@
+{
+  "issueUid": "REVIEW-waste",
+  "status": "workflow",
+  "type": "waste",
+  "title": "Chocolate Pretzels will be left on the shelf",
+  "componentId": "PART015",
+  "affectedBaskets": [
+    "PROD003",
+    "PROD006"
+  ],
+  "affectedOrders": 31,
+  "valueAtRisk": 8370,
+  "options": [
+    {
+      "option": "A",
+      "name": "Put it in this week's baskets first",
+      "description": "Move eligible lots ahead in the packing sequence.",
+      "costImpact": 0,
+      "savedValue": 4200,
+      "recommended": true
+    },
+    {
+      "option": "B",
+      "name": "Offer to stores as a short-dated promotion",
+      "description": "Record an agreed promotion for the remaining eligible units.",
+      "costImpact": 240,
+      "savedValue": 6100,
+      "recommended": false
+    },
+    {
+      "option": "C",
+      "name": "Donate to the food bank",
+      "description": "Record the donation and remove those units from available stock.",
+      "costImpact": 50,
+      "savedValue": 900,
+      "recommended": false
+    },
+    {
+      "option": "D",
+      "name": "Write off",
+      "description": "Record disposal of the unusable units.",
+      "costImpact": 0,
+      "savedValue": 0,
+      "recommended": false
+    }
+  ],
+  "rootCause": "Projected basket demand will not consume this lot before its remaining shelf life falls to 21 days.",
+  "impact": "31 store orders depend on this component. $8,370.00 is at risk across 2 basket types.",
+  "affectedOrderList": []
+}

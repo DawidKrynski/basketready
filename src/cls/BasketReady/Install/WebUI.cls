@@ -1,22 +1,42 @@
 Class BasketReady.Install.WebUI Extends %RegisteredObject
 {
-/// Serve the prebuilt bundle. No Node runtime or generated files are needed in IRIS.
+/// Called only after native CSP password authentication by BasketReady.Home.
+ClassMethod Render() As %Status
+{
+    set stream=##class(%Stream.FileBinary).%New()
+    set sc=stream.LinkToFile($get(^BasketReady("appDir"))_"/web/static/index.html")
+    if $system.Status.IsError(sc) { quit sc }
+    while 'stream.AtEnd { write stream.Read(32000) }
+    quit 1
+}
 ClassMethod Install(appDir As %String) As %Status
 {
-    set path=appDir_"/web/static/"
-    if '##class(%File).Exists(path_"index.html") {
+    if '##class(%File).Exists(appDir_"/web/static/index.html") {
         quit $system.Status.Error(5001,"Build the web/static bundle before installing the packing UI")
     }
+    set sc=$system.OBJ.LoadDir(appDir_"/web/iris","ck",.errors)
+    if $system.Status.IsError(sc) { quit sc }
     new $namespace
     set $namespace="%SYS"
-    set p("NameSpace")="SC",p("Path")=path,p("Enabled")=1
-    set p("AutheEnabled")=32,p("CSPZENEnabled")=1,p("Recurse")=1
-    // Mode 3 enforces CSP authentication for HTML, JavaScript and CSS alike.
-    set p("ServeFiles")=3,p("ServeFilesTimeout")=0,p("DispatchClass")=""
-    if ##class(Security.Applications).Exists("/basketready") {
-        set sc=##class(Security.Applications).Modify("/basketready",.p)
+    set p("NameSpace")="SC",p("Enabled")=1,p("AutheEnabled")=32
+    set p("CSPZENEnabled")=1,p("Recurse")=1,p("ServeFiles")=0
+    set p("CookiePath")="/csp/pack/",p("GroupById")="",p("UseCookies")=2
+    // Public entry contains only a fixed redirect, never application data.
+    set p("DispatchClass")="",p("Path")=appDir_"/web/entry/",p("ServeFiles")=1,p("AutheEnabled")=64
+    if ##class(Security.Applications).Exists("/basketready") { set sc=##class(Security.Applications).Modify("/basketready",.p) } else { set sc=##class(Security.Applications).Create("/basketready",.p) }
+    if $system.Status.IsError(sc) { quit sc }
+    // Preserve the platform's resource and application-role policy for UI and API.
+    if ##class(Security.Applications).Get("/api/basketready",.api) {
+        set p("Resource")=$get(api("Resource")),p("MatchRoles")=$get(api("MatchRoles"))
+    }
+    set p("AutheEnabled")=32,p("DispatchClass")="",p("Path")=appDir_"/web/static/",p("ServeFiles")=3,p("LoginPage")=""
+    if ##class(Security.Applications).Exists("/csp/pack") { set sc=##class(Security.Applications).Modify("/csp/pack",.p) } else { set sc=##class(Security.Applications).Create("/csp/pack",.p) }
+    if $system.Status.IsError(sc) { quit sc }
+    set p("DispatchClass")="BasketReady.API.Session",p("ServeFiles")=0
+    if ##class(Security.Applications).Exists("/csp/pack/api") {
+        set sc=##class(Security.Applications).Modify("/csp/pack/api",.p)
     } else {
-        set sc=##class(Security.Applications).Create("/basketready",.p)
+        set sc=##class(Security.Applications).Create("/csp/pack/api",.p)
     }
     quit sc
 }
