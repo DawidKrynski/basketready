@@ -126,5 +126,5 @@ def snapshot(as_of):
         lot['quantity'] = max(lot['reserved'], lot['quantity'] - sum(number(r['qty']) for r in dispositions if r['lotUid'] == lot['uid']))
     return dict(snapshotDate=snapshot_date, demandHorizon='2027-01-31', forecast=forecast,
                 unitCosts=unit_costs, basketValues=basket_values, poLines=po_lines, dispositions=dispositions,
-                names=names, bom=bom, orders=orders, lots=lots, inbound=inbound, policies=policies,
+                supplierNames=dict(query('SELECT uid,name FROM SC_Data.Supplier')), names=names, bom=bom, orders=orders, lots=lots, inbound=inbound, policies=policies,
                 allocations=allocations, decisionVersions=[r[0] for r in query('SELECT uid FROM BasketReady_Data.DecisionReceipt')], assumptions={r[0]: number(r[1]) for r in query('SELECT uid,value FROM SC_Data.PackAssumption')})

@@ -1,8 +1,12 @@
-# BasketReady REST API contract (v2, implemented)
+# BasketReady REST API contract (v3, implemented)
 
 Base: `/api/basketready/v1`, authenticated JSON. Dates are `YYYY-MM-DD`; monetary
 values are USD rounded to cents. Snapshot defaults to 2026-12-11; plan date defaults
 to 2026-12-14. `asOf` overrides the plan date without changing the global clock.
+Count fields are whole numbers (nearest integer); money and unit costs are cents.
+Where a quantity is fractional internally, its `expected` + capitalized field
+name companion retains up to six decimal places, e.g. `expectedBasketsPacked`,
+`expectedForecastNet`, `expectedUnits`. These are expectations, not physical picks.
 Successful responses expose `snapshotDate` and `planDate`. Read-only summary cubes
 are fixed to the current clock: a different or invalid `asOf` returns JSON 400.
 
@@ -10,7 +14,10 @@ are fixed to the current clock: a different or invalid `asOf` returns JSON 400.
 
 Parameters: `asOf`, `horizonDays` (integer 0..31, default 7, both endpoints included).
 Returns `asOf`, `snapshotDate`, `planDate`, `horizonDays`, `planVersion`, `totals`,
-`baskets`, `demand`, `headline`, `waste`, and `decisions`. `blockers` is an identical
+`baskets`, `demand`, `headline`, `waste`, `decisionCounts`, and `decisions`.
+`decisions` contains the top ten material open decisions by recommended net USD.
+`decisionCounts` contains shortage, waste, buying, humidity and total counts over
+the entire ranked list, before pagination. The same input version fixes the order. `blockers` is an identical
 alias for one compatibility version.
 
 - `demand`: `openOrders`, `forecastGross`, `forecastConsumed`, `forecastNet`, `total`,
@@ -19,9 +26,18 @@ alias for one compatibility version.
   remainder evenly. Real orders win allocation ties. Fractional forecast baskets
   are expectations; they never create physical pick-list lines.
 - `headline`: `packReadyToday`, `basketsDueThisWeek` (seven dates, including overdue),
-  `wasteValue`, `wasteUnits`, `unneededPoValue`, `valueAtRisk`. The last is unallocated
-  sales value plus projected inventory loss, excluding purchase cash. Do not sum
-  decision impacts: components and humidity overlap.
+  `wasteValue`, `wasteUnits`, `unneededPoValue`, `valueAtRisk`.
+  `packReadyToday` is orders plus expected forecast packable on the plan date.
+  `basketsDueThisWeek` is demand due over seven dates, including overdue demand.
+  `wasteValue` is projected unused **existing on-hand** stock at purchase cost;
+  inbound stock is excluded.
+  `wasteUnits` is the corresponding existing-stock unit count.
+  `unneededPoValue` is open PO cash above potential ingredient demand through the
+  known horizon, including demand still unfilled after its due date.
+  `valueAtRisk` is the full sales value of real orders that cannot finish on time
+  through the demand horizon, including already overdue orders; forecast is excluded.
+  These are separate cost, cash and sales measures, with no combined exposure total.
+  Decision benefits still overlap and must not be summed.
 - `totals`: `ordersDue`, `ordersPackable` (real orders only), `basketsDue`,
   `basketsPackableNow`, `basketsPackableInHorizon`, `valueDue`, `valueAtRisk`
   (unallocated order/forecast sales value). `baskets[]` keeps the same per-product
@@ -37,33 +53,53 @@ alias for one compatibility version.
   costs, native decision effects, reservations and context. Default plans are
   precomputed by refresh; a new context can require a cold calculation.
 
-## GET /decisions?type=
+## GET /decisions?type=&offset=0&limit=10
 
 Optional type: `shortage | waste | buying | humidity`; invalid type returns 400.
-Returns `{snapshotDate, planDate, planVersion, decisions: [...]}`.
+`offset` is an integer >= 0; `limit` is 1..100, default 10; invalid values return 400.
+Returns `{snapshotDate, planDate, planVersion, decisions, total, offset, limit,
+nextOffset, decisionCounts}`. `total` is after type filtering; `nextOffset` is null
+at the end. Ranks remain global when filtering. Reload pagination if planVersion
+changes. Beyond-end pages are empty. No open decision is omitted from this endpoint
+by the ten-item overview limit. Materiality is configurable in PackAssumption:
+engine default $250; demo fixture $8,500 (see model rationale).
 `GET /decisions/{uid}` returns detail; `GET /blockers/{uid}` remains an alias.
 
 Common fields: `issueUid`, `status`, `type`, `title`, `componentId`,
 `affectedBaskets`, `affectedOrders`, `valueAtRisk`, `rootCause`, `impact`,
-`affectedOrderList` (top 50), `options`. Empty affected lists are normal for waste
+`affectedOrderList` (top 50), `options`, `rank`, `netValue`, `why`.
+`netValue` is recommended savedValue minus costImpact; `why` is a numeric one-sentence
+explanation of that recommendation, also present on each option. Empty affected lists are normal for waste
 and buying. Each option has `option`, `name`, `description`, `costImpact`,
-`savedValue`, `savedBaskets`, `recommended`. Waste/buying additionally expose
-`netValue`. These values are estimates under [the model assumptions](engine.md).
+`savedValue`, `savedBaskets`, `recommended`, `netValue`, `why`.
+Shortage options expose `horizonBasketChange`; negative-volume choices have a
+`tradeOff` and are never automatically recommended. These values are estimates under [the model assumptions](engine.md).
 
 - Shortage: component Issue `BR-BLK-<component>-<YYYYMMDD>`; reason is
-  `component-shortage`, `late-inbound` or `humidity-hold`. Three evaluated choices.
+  `component-shortage`, `late-inbound` or `humidity-hold`. When components share a
+  recommended expedite, one `BR-SHT-<PO prefix>-<YYYYMMDD>` PurchaseOrder Issue
+  carries `relatedComponentIds` and the union of distinct alternatives. Its benefit
+  is evaluated once, not summed from component decisions.
 - Humidity: reused native daily humidity Issue, two choices, optional
   `relatedComponentIds`. Inspection/release affects exposed lots.
 - Waste: Product Issue `BR-WST-<component>-<YYYYMMDD>`, with `units`, `lots[]`.
   A prioritizes this week's baskets (`recoveredUnits`); B short-dated promotion;
   C donation; D write-off. B/C/D include `movedUnits`, persist native
-  `PackDisposition` records and reduce planning/lot availability.
-- Buying: PurchaseOrder Issue `BR-BUY-<first 12 PO characters>-<YYYYMMDD>`, with
-  `purchaseOrderId`, `unneededValue`, `reviewed`, `lines[]` (quantity, needed,
-  unneeded, unitCost, arrival, neededDate, futureWasteAvoided). A postpones;
-  B reduces; C keeps. Options include `cashSaved`, `cashDeferred`,
-  `futureWasteAvoided`. Reviewed keep decisions remain closed with exposure visible.
-  Future demand outside January is unknown; do not equate excess with expiry loss.
+  `PackDisposition` records and reduce planning/lot availability. Actions floor
+  unused units after protecting potential demand even if another component is
+  missing or stock awaits inspection; they never remove reserved units.
+- Buying: one PurchaseOrder Issue `BR-BUY-<supplier/component hash>-<YYYYMMDD>`
+  per supplier/component. `purchaseOrderId` is the earliest affected PO (arrival,
+  then UID); `purchaseOrderIds`, `supplierId`, `supplierName`, `componentId`,
+  `unneededValue`, `lines[]` expose the group. Lines include purchaseOrderId,
+  receiptId, lineId, quantity, needed (whole units rounded up), unneeded, unitCost,
+  arrival, neededDate and futureWasteAvoided. Split receipts retain receipt-level
+  rows; their needed quantities sum to the native PO-line retained quantity.
+  A postpones each listed component line to its first need; B reduces all listed
+  lines atomically; C records group review. Unrelated PO lines are untouched.
+  Options include cashSaved, cashDeferred and futureWasteAvoided; the latter is
+  not added to savings. Reviewed keep groups leave the open queue, while exposure
+  remains. Later demand is unknown; excess is not proven expiry loss.
 
 ## POST /decisions/{uid}/decide
 
@@ -100,7 +136,11 @@ Native workflow may return 409 `workflow-not-ready` or `decision-in-progress`.
   only real complete orders count as shipments. Both policies use the same frozen
   initial snapshot. Setup precomputes both default policies; their cached results
   follow the baseline input hash. A custom range requires a cold calculation.
-  Daily money is rounded; sum may differ from totals by cents.
+  Daily money is rounded; sum may differ from totals by cents. Display counts
+  round independently, so aggregate using expected companions where present.
+  Recommended uses the configured materiality and accepts actions only if the
+  complete remaining horizon preserves basket volume; no automatic trade-off
+  permits fewer baskets than the none policy.
 
 ## Errors
 

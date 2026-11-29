@@ -38,7 +38,7 @@ ClassMethod Details(uid As %String) As %String [ Language = python ]
     from basketready.runtime import query
     return query("SELECT payload FROM BasketReady_Data.Blocker WHERE uid=?", uid)[0][0]
 }
-ClassMethod Apply(uid As %String, option As %String) As %Status [ Language = python ]
+ClassMethod Apply(uid As %String, option As %String, analysisId As %String = "") As %Status [ Language = python ]
 {
     import sys, iris
     path = str(iris.gref("^BasketReady")["appDir"]) + "/src/python"
@@ -47,7 +47,7 @@ ClassMethod Apply(uid As %String, option As %String) As %Status [ Language = pyt
     from basketready.packbootstrap import reload_changed
     reload_changed()
     from basketready.packservice import apply_decision
-    apply_decision(uid, option)
+    apply_decision(uid, option, analysisId)
     return 1
 }
 }

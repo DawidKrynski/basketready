@@ -13,6 +13,7 @@ ClassMethod Run(appDir As %String) As %Status
         if $system.Status.IsError(sc) { throw ##class(%Exception.StatusException).CreateFromStatus(sc) }
         set sc=##class(BasketReady.Install.System).Run()
         if $system.Status.IsError(sc) { throw ##class(%Exception.StatusException).CreateFromStatus(sc) }
+        do ..InitializePython()
         set sc=..Objects(appDir)
         if $system.Status.IsError(sc) { throw ##class(%Exception.StatusException).CreateFromStatus(sc) }
         set sc=$system.OBJ.LoadDir(appDir_"/src/cls","ck",.err,1)
@@ -107,6 +108,8 @@ ClassMethod InitializePython() [ Language = python ]
     path = str(iris.gref('^BasketReady')['appDir']) + '/src/python'
     if path not in sys.path:
         sys.path.insert(0, path)
+    from basketready.packbootstrap import reload_changed
+    reload_changed()
 }
 ClassMethod ResetState() [ Language = python ]
 {
@@ -132,9 +135,11 @@ ClassMethod ResetState() [ Language = python ]
                 issue.status = 'closed'
                 issue.resolutionNote = 'Explicit demo reset'
                 checked(issue._Save())
-            for table in ('Reservation', 'Allocation', 'Decision', 'DecisionReceipt', 'Policy', 'Blocker', 'Scenario'):
+            for table in ('Reservation', 'Allocation', 'Decision', 'DecisionReceipt', 'Policy', 'Blocker'):
                 if query('SELECT TOP 1 uid FROM BasketReady_Data.' + table):
                     iris.sql.exec('DELETE FROM BasketReady_Data.' + table)
+            # Simulation caches are immutable and validated against the new baseline hash.
+            iris.sql.exec("DELETE FROM BasketReady_Data.Scenario WHERE NOT (uid %STARTSWITH 'simulation-')")
             for table in ('PackDisposition', 'PackExpedite', 'PackLotZone'):
                 if query('SELECT TOP 1 uid FROM SC_Data.' + table):
                     iris.sql.exec('DELETE FROM SC_Data.' + table)

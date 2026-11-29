@@ -125,7 +125,7 @@ def test_simulation_receipt_is_consumed_once_and_recommendations_cost_money():
     from basketready.simulation import simulate
     d=fixture();d['lots']=[];d['orders'][0]['due']='2026-12-12'
     d['inbound']=[dict(uid='I',po='PO',component='C',qty=8,eta='2026-12-25',delay=0)]
-    d['assumptions']={'expediteFixed':1,'expeditePerUnit':0}
+    d['assumptions']={'expediteFixed':1,'expeditePerUnit':0,'decisionMateriality':0}
     none=simulate(d,'2026-12-11','2026-12-24','none')
     yes=simulate(d,'2026-12-11','2026-12-24','recommended')
     assert none['totals']['basketsPacked']==0
