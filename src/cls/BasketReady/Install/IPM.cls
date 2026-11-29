@@ -8,15 +8,7 @@ ClassMethod Run(appDir As %String) As %Status
         quit $system.Status.Error(5001,"BasketReady requires Supply Chain Orchestrator, not plain IRIS")
     }
     set sc=$system.OBJ.Load(appDir_"/src/cls/BasketReady/Setup.cls","ck")
-    if sc {
-        for attempt=1:1:4 {
-            set sc=##class(BasketReady.Setup).Run(appDir)
-            if sc { quit }
-            // SCO's startup tasks can briefly hold the shared revenue cube lock.
-            if $system.Status.GetErrorText(sc)'["Unable to obtain the lock on cube" { quit }
-            if attempt<4 { write !,"Cube busy; retrying setup in five seconds",! hang 5 }
-        }
-    }
+    if sc { set sc=##class(BasketReady.Setup).Run(appDir) }
     write !,"BASKETREADY_SETUP_OK=",$system.Status.IsOK(sc),!
     quit sc
 }

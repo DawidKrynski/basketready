@@ -24,8 +24,9 @@ try:
     if "DashboardViewer" not in dashboard or "Warehouse" not in dashboard:
         raise ValueError("Warehouse dashboard is not available")
     issues = get("/api/SC/scdata/v1/issues?triggerObjectId=BR_HumidityHigh&pageSize=100")
-    # Replay creates two alerts. Live mode can add more; completed decisions are ready too.
-    if len(issues) < 2 or any(row["status"] not in ("workflow", "closed") for row in issues):
+    # No alerts is valid in live mode; readiness must not require synthetic issues.
+    # The summary endpoint checks the application ready flag before returning 200.
+    if any(row["status"] not in ("workflow", "closed") for row in issues):
         raise ValueError("Humidity issue analysis is still preparing workflows")
     print("BasketReady ready: data, KPIs, dashboard and humidity workflows")
 except Exception as exc:

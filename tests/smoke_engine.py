@@ -90,7 +90,7 @@ def verify_engine(call, sql, scalar, run_os):
     for policy in simulations:
         assert call(root+'simulate?policy='+policy)==simulations[policy]
     # Repeated setup preserves applied actions, reservations, and the frozen baseline.
-    run_os('set sc=##class(BasketReady.Setup).Run("/home/irisowner/basketready")\nwrite !,"SMOKE_OK=",$system.Status.IsOK(sc),!')
+    run_os('set sc=##class(BasketReady.Setup).Run($get(^BasketReady("appDir")))\nwrite !,"SMOKE_OK=",$system.Status.IsOK(sc),!')
     assert call(root+'pack-plan')['planVersion']==after['planVersion']
     assert scalar('SELECT COUNT(*) FROM BasketReady_Data.Reservation')==count
     print('Packing decision: '+json.dumps(response,sort_keys=True))

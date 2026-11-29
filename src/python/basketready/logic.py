@@ -46,8 +46,11 @@ def lot_list(rows, item, as_of, min_days=21, location=None):
     return result
 
 
-def normalize_weather(payload, location):
+def normalize_weather(payload, location, source=None):
     """Validate Open-Meteo or replay hourly arrays before any database mutation."""
+    source = source or payload.get("source", "live")
+    if source not in ("live", "replay"):
+        raise ValueError("Weather source must be live or replay")
     hourly = payload["hourly"]
     times, humidity, temperature = (hourly[k] for k in ("time", "relative_humidity_2m", "temperature_2m"))
     if not times or not len(times) == len(humidity) == len(temperature):
@@ -57,16 +60,16 @@ def normalize_weather(payload, location):
         dt = datetime.fromisoformat(stamp)
         if dt.minute or dt.second or dt.microsecond or dt.tzinfo:
             raise ValueError("Weather times must be whole UTC hours without an offset")
-        if stamp in seen:
+        if dt in seen:
             raise ValueError("Duplicate weather hour")
-        seen.add(stamp)
-        if not isinstance(rh, (int, float)) or not math.isfinite(rh) or not 0 <= rh <= 100:
+        seen.add(dt)
+        if isinstance(rh, bool) or not isinstance(rh, (int, float)) or not math.isfinite(rh) or not 0 <= rh <= 100:
             raise ValueError("Humidity must be between 0 and 100")
-        if not isinstance(temp, (int, float)) or not math.isfinite(temp):
+        if isinstance(temp, bool) or not isinstance(temp, (int, float)) or not math.isfinite(temp):
             raise ValueError("Temperature must be finite")
-        rows.append({"uid": f"WW-{location}-{dt:%Y%m%d%H}", "locationId": location,
+        rows.append({"uid": f"WW-{source}-{location}-{dt:%Y%m%d%H}", "locationId": location,
                      "observedAt": dt.isoformat(sep=" ", timespec="seconds"),
-                     "humidityPct": rh, "tempC": temp, "source": payload.get("source", "Open-Meteo")})
+                     "humidityPct": rh, "tempC": temp, "source": source})
     return rows
 
 
@@ -91,6 +94,25 @@ def late_order(status, due, actual_ship_dates, as_of):
             or any(day(actual) > due for actual in actual_ship_dates if actual))
 
 
-def sensitive(family, category):
-    text = f"{family or ''} {category or ''}".casefold()
-    return any(word in text for word in ("candy cane", "hard candy", "peppermint", "chocolate"))
+def sensitive(component, configuration):
+    """Missing components are conservatively sensitive until explicitly classified."""
+    return configuration.get(component, True)
+
+
+def inventory_valuation(lots, unit_cost=None):
+    """Preserve known lot values; estimate missing values from weighted PO costs."""
+    known = estimated = 0.0
+    missing = estimated_lots = 0
+    for quantity, value in lots:
+        if value not in (None, ""):
+            known += float(value)
+        elif unit_cost is not None:
+            estimated += float(quantity) * unit_cost
+            estimated_lots += 1
+        else:
+            missing += 1
+    return {"stockValue": None if missing else round(known + estimated, 2),
+            "knownStockValue": round(known, 2), "estimatedStockValue": round(estimated, 2),
+            "valuation": "partial" if missing and (known or estimated) else
+                         "unknown" if missing else "estimate" if estimated_lots else "recorded",
+            "unvaluedLots": missing, "estimatedLots": estimated_lots}

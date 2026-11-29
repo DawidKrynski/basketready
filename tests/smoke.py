@@ -20,8 +20,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def call(path, body=None, expected=200, auth=True, raw=False):
+    request_auth = AUTH
+    if os.environ.get("BR_TEST_OPERATOR") == "1" and (
+            path.startswith("/api/basketready/") or "/completeissueworkflow/" in path):
+        request_auth = "Basic " + base64.b64encode(b"sam:BasketReadyDemo1!").decode()
     request = Request(BASE + path, data=None if body is None else json.dumps(body).encode(),
-                      headers={"Content-Type": "application/json", **({"Authorization": AUTH} if auth else {})})
+                      headers={"Content-Type": "application/json", **({"Authorization": request_auth} if auth else {})})
     try:
         with urlopen(request, timeout=120) as response:
             status, text = response.status, response.read().decode()
@@ -183,7 +187,7 @@ print("Dashboard HTTP 200: " + BASE + dashboard)
 # Idempotency before any human decision.
 before = counts()
 assert before["WarehouseWeather"] == 432 and before["HumidityDay"] == 18, before
-run_os('set sc=##class(BasketReady.Setup).Run("/home/irisowner/basketready")\nwrite !,"SMOKE_OK=",$system.Status.IsOK(sc),!')
+run_os('set sc=##class(BasketReady.Setup).Run($get(^BasketReady("appDir")))\nwrite !,"SMOKE_OK=",$system.Status.IsOK(sc),!')
 after = counts()
 assert before == after, (before, after)
 print("Idempotent setup counts: " + json.dumps(after, sort_keys=True))
