@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="CrunchCo's daily packing plan: what can ship, what is blocked, and what to do next."
+    />
+    <title>Monday Pack Plan | BasketReady</title>
+    <script type="module" crossorigin src="./assets/index-BAcdNNf_.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CQdcplH3.css">
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to pack plan</a>
+    <header class="masthead">
+      <a class="brand" href="./index.html"
+        ><span class="brand-mark" aria-hidden="true">B</span> BasketReady
+        <span class="brand-sub">/ CrunchCo</span></a
+      ><button id="theme" type="button" aria-label="Switch to dark theme">
+        Dark theme
+      </button>
+    </header>
+    <main id="main" tabindex="-1">
+      <div class="page-heading">
+        <div>
+          <p class="eyebrow">WAREHOUSE / DAILY BRIEF</p>
+          <h1>Monday Pack Plan</h1>
+        </div>
+        <p id="clock">Loading business clock...</p>
+      </div>
+      <div id="notice" role="status" aria-live="polite"></div>
+      <section id="overview" aria-label="Packing outlook" aria-busy="true">
+        <p class="loading">Getting the current packing plan...</p>
+      </section>
+      <nav class="view-nav" aria-label="Workspace">
+        <button type="button" data-view="plan" aria-pressed="true">
+          Pack plan</button
+        ><button type="button" data-view="pick" aria-pressed="false">
+          Today's pick list</button
+        ><button type="button" data-view="lots" aria-pressed="false">
+          Lot lookup</button
+        ><button id="refresh" type="button">Refresh</button>
+      </nav>
+      <div id="workspace"></div>
+      <footer>
+        <span>CrunchCo Distribution / Holiday rush 2026</span
+        ><a
+          href="/csp/basketready/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=BasketReady/Warehouse.dashboard"
+          target="_blank"
+          rel="noopener"
+          >Open native IRIS BI dashboard</a
+        >
+      </footer>
+    </main>
+    <dialog id="blocker-dialog" aria-labelledby="blocker-title">
+      <div class="dialog-top">
+        <span class="eyebrow">BLOCKER / DECISION</span
+        ><button
+          id="close-dialog"
+          type="button"
+          aria-label="Close blocker panel"
+        >
+          Close
+        </button>
+      </div>
+      <div id="blocker-content"></div>
+      <div id="decision-status" role="status" aria-live="polite"></div>
+    </dialog>
+  </body>
+</html>

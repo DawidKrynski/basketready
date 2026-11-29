@@ -1,0 +1,53 @@
+{
+  "issueUid": "BR-BLK-PART015-20261211",
+  "status": "workflow",
+  "type": "component-shortage",
+  "title": "Chocolate Covered Pretzels (8 oz) need attention",
+  "componentId": "PART015",
+  "affectedBaskets": [
+    "PROD003",
+    "PROD006"
+  ],
+  "affectedOrders": 31,
+  "valueAtRisk": 8370,
+  "options": [
+    {
+      "option": "A",
+      "name": "Bring forward fresh pretzel stock",
+      "description": "Expedite a fresh lot with enough shelf life for store delivery.",
+      "costImpact": 480,
+      "savedValue": 8370,
+      "savedBaskets": 240,
+      "recommended": true
+    },
+    {
+      "option": "B",
+      "name": "Re-sequence chocolate orders",
+      "description": "Allocate existing eligible stock to the earliest store deliveries.",
+      "costImpact": 0,
+      "savedValue": 4200,
+      "savedBaskets": 0,
+      "recommended": false
+    }
+  ],
+  "rootCause": "300 chocolate pretzel bags expire within 21 days and cannot be used. Fresh stock is due Dec 18.",
+  "impact": "31 store orders depend on this component. $8,370.00 is at risk across 2 basket types.",
+  "affectedOrderList": [
+    {
+      "orderId": "SO-REVIEW-PART015-1",
+      "customer": "Northside Market",
+      "basket": "Chocolate Deluxe Basket",
+      "qty": 30,
+      "requestedShipDate": "2026-12-11",
+      "value": 1200
+    },
+    {
+      "orderId": "SO-REVIEW-PART015-2",
+      "customer": "Pine Street Stores",
+      "basket": "Fireside Snack Box",
+      "qty": 40,
+      "requestedShipDate": "2026-12-11",
+      "value": 1600
+    }
+  ]
+}

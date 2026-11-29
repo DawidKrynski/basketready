@@ -1,0 +1,19 @@
+{
+  "name": "basketready-pack-plan",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "dev:fixtures": "vite --mode fixtures --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "test": "playwright test",
+    "test:live": "node tests/live.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1",
+    "@types/node": "^22.18.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.2.2"
+  }
+}

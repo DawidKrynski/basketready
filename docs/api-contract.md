@@ -66,6 +66,13 @@ Rules:
 
 The same blocker object as in `/pack-plan`, plus `rootCause`, `impact`, `affectedOrderList` (top 50 by value: orderId, customer, basket, qty, requestedShipDate, value).
 
+Native navigation limitation: v1 does not return the numeric SCO issue ID or
+Interoperability session ID. The UI can open the Management Portal and message
+viewer with the issue UID as lookup context, but cannot construct a verified
+direct link to that analysis's Visual Trace. Exact record/trace links require
+the backend to expose those identifiers or resolved same-origin portal URLs.
+Do not derive a session ID from an issue UID or use a fabricated trace link.
+
 ## POST /blockers/{issueUid}/decide
 
 Body: `{"option": "A", "planVersion": "c3f1...", "comment": "optional"}`.
