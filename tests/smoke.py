@@ -129,8 +129,8 @@ for item in ("PART004", "PART005", "PART006"):
     selected = call("/api/basketready/v1/lots/next?" + urlencode({"item": item}))
     assert selected["lot"]["uid"] == eligible[0]["uid"]
     assert selected["lot"]["daysLeft"] > 21 and selected["lot"]["available"] > 0
-    direct = sql(f"""SELECT TOP 1 uid,quantity-IFNULL(quantityReserved,0) AS available FROM SC_Data.ProductInventory
-                    WHERE productId='{item}' AND quantity-IFNULL(quantityReserved,0)>0
+    direct = sql(f"""SELECT TOP 1 uid,quantity-COALESCE(quantityReserved,0) AS available FROM SC_Data.ProductInventory
+                    WHERE productId='{item}' AND quantity-COALESCE(quantityReserved,0)>0
                     AND CAST(expirationDate AS DATE)>TO_DATE('2027-01-01','YYYY-MM-DD')
                     ORDER BY expirationDate,uid""")
     assert direct[0]["uid"] == selected["lot"]["uid"], (direct, selected)
