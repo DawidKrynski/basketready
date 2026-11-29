@@ -82,7 +82,8 @@ ClassMethod LotJSON(item As %String, asOf As %String, minDays As %String, locati
     if status >= 400:
         body.setdefault('error', 'not-found' if status == 404 else 'invalid-parameters')
     body.update(snapshotDate=str(iris.cls('BasketReady.Clock').SnapshotISO()), planDate=body.get('asOf', asOf or str(iris.cls('BasketReady.Clock').ISO())))
-    return json.dumps({"status": status, "body": body})
+    from basketready.packpresentation import display
+    return json.dumps({"status": status, "body": display(body)})
 }
 ClassMethod Summary() As %Status
 {
@@ -141,7 +142,7 @@ ClassMethod Pack(endpoint As %String, uid As %String = "") As %Status
     try {
         set body=""
         if endpoint="decide" { set body=%request.Content.Read(8192) }
-        set result=##class(%DynamicObject).%FromJSON(..PackJSON(endpoint,uid,$get(%request.Data("asOf",1)),$get(%request.Data("horizonDays",1),7),$get(%request.Data("componentId",1)),body,$get(%request.Data("from",1)),$get(%request.Data("to",1)),$get(%request.Data("policy",1),"none"),$get(%request.Data("type",1))))
+        set result=##class(%DynamicObject).%FromJSON(..PackJSON(endpoint,uid,$get(%request.Data("asOf",1)),$get(%request.Data("horizonDays",1),7),$get(%request.Data("componentId",1)),body,$get(%request.Data("from",1)),$get(%request.Data("to",1)),$get(%request.Data("policy",1),"none"),$get(%request.Data("type",1)),$get(%request.Data("offset",1),"0"),$get(%request.Data("limit",1),"10")))
         if result.status'=200 { set %response.Status=result.status_" "_$select(result.status=400:"Bad Request",result.status=404:"Not Found",result.status=409:"Conflict",result.status=503:"Service Unavailable",1:"Error") }
         write result.body.%ToJSON()
     } catch ex {
@@ -151,7 +152,7 @@ ClassMethod Pack(endpoint As %String, uid As %String = "") As %Status
     }
     quit 1
 }
-ClassMethod PackJSON(endpoint As %String, uid As %String, asOf As %String, horizon As %String, component As %String, body As %String, start As %String, end As %String, policy As %String, decisionType As %String) As %String [ Language = python ]
+ClassMethod PackJSON(endpoint As %String, uid As %String, asOf As %String, horizon As %String, component As %String, body As %String, start As %String, end As %String, policy As %String, decisionType As %String, offset As %String = "0", limit As %String = "10") As %String [ Language = python ]
 {
     import iris, sys, json
     app_path = str(iris.gref("^BasketReady")["appDir"]) + "/src/python"
@@ -160,7 +161,7 @@ ClassMethod PackJSON(endpoint As %String, uid As %String, asOf As %String, horiz
     from basketready.packbootstrap import reload_changed
     reload_changed()
     from basketready.packservice import dispatch
-    status, payload = dispatch(endpoint, uid, asOf, horizon, component, body, start, end, policy, decisionType)
+    status, payload = dispatch(endpoint, uid, asOf, horizon, component, body, start, end, policy, decisionType, offset, limit)
     if status == 200:
         payload.setdefault('snapshotDate', str(iris.cls('BasketReady.Clock').SnapshotISO()))
         payload.setdefault('planDate', asOf or str(iris.cls('BasketReady.Clock').ISO()))

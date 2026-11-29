@@ -12,6 +12,7 @@ XData BPL [ XMLNamespace = "http://www.intersystems.com/bpl" ]
  Set detail=##class(%DynamicObject).%FromJSON(##class(BasketReady.Pack.Bridge).Details(request.issueId))
  Set context.actions=""
  Set context.analysis.severity=2,context.analysis.urgency=2
+ Set context.analysis.recommendation=detail.why
  Set context.analysis.rootCauseAnalysis=detail.rootCause,context.analysis.impactAnalysis=detail.impact
  For i=0:1:detail.options.%Size()-1 {
    Set option=detail.options.%Get(i)
@@ -40,7 +41,7 @@ XData BPL [ XMLNamespace = "http://www.intersystems.com/bpl" ]
 </call>
 <sync name="Wait for Sam" calls="AskSam" type="all" />
 <code name="Apply decision transaction"><![CDATA[
- Set sc=##class(BasketReady.Pack.Bridge).Apply(request.issueId,context.lastAction)
+ Set sc=##class(BasketReady.Pack.Bridge).Apply(request.issueId,context.lastAction,request.issueAnalysisId)
  If $System.Status.IsError(sc) Throw ##class(%Exception.StatusException).CreateFromStatus(sc)
 ]]></code>
 </sequence>

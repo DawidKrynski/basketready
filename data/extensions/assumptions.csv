@@ -8,3 +8,4 @@ expediteLeadDays,1,One day for expedited receipt; estimate requires supplier con
 promotionRecovery,0.5,Fraction of component purchase cost recovered by an accepted short-dated promotion.
 donationDeduction,0.1,Assumed economic benefit as fraction of cost; eligibility requires human review.
 disposalPerUnit,0.02,USD per donated unit of avoided disposal cost.
+decisionMateriality,8500,Demo review threshold in net USD; engine default is 250; configurable to show smaller decisions.

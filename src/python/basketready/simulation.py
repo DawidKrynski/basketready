@@ -3,7 +3,7 @@ from collections import defaultdict
 from copy import deepcopy
 from datetime import timedelta
 from .logic import day
-from .packplan import plan, allocate, apply_action, inbound_lots, money
+from .packplan import plan, allocate, apply_action, inbound_lots, money, settings
 
 
 def simulate(baseline, start, end, policy):
@@ -38,6 +38,7 @@ def simulate(baseline, start, end, policy):
         if policy == 'recommended' and offset == 0:
             watch = projection(data, stamp, end)
             initial = waste_decisions(data, stamp, end, watch) + buying_decisions(data, stamp, end)
+            initial.sort(key=lambda b: -max(o['netValue'] for o in b['options']))
             for b in initial:
                 # Recompute every decision against the result of preceding decisions.
                 current = (waste_decisions(data, stamp, end, projection(data, stamp, end), only_component=b['componentId'])
@@ -46,7 +47,11 @@ def simulate(baseline, start, end, policy):
                 if not b:
                     continue
                 o = next(x for x in b['options'] if x['recommended'])
+                if o['netValue'] < settings(data)['decisionMateriality']:
+                    continue
                 action = o['_action']
+                if not preserves_baskets(data, action, stamp, end):
+                    continue
                 if action['kind'] == 'dispose':
                     lot_cost = {l['uid']: data.get('unitCosts', {}).get(l['component'], 0) for l in data['lots']}
                     cost_value = sum(r['qty']*lot_cost[r['lotUid']] for r in action['lots'])
@@ -66,11 +71,13 @@ def simulate(baseline, start, end, policy):
             for _ in range(16):
                 p = plan(data, stamp, horizon)
                 candidates = [o for b in p['blockers'] for o in b['options']
-                              if o['recommended'] and o['savedValue'] > o['costImpact']]
+                              if o['recommended'] and o['savedValue'] > o['costImpact'] and o['savedValue'] - o['costImpact'] >= settings(data)['decisionMateriality']]
                 candidates.sort(key=lambda o: (-(o['savedValue']-o['costImpact']), o['name']))
                 if not candidates:
                     break
-                o = candidates[0]
+                o = next((o for o in candidates if preserves_baskets(data, o['_action'], stamp, end)), None)
+                if o is None:
+                    break
                 import json
                 key = json.dumps(o['_action'], sort_keys=True)
                 if key in seen:
@@ -132,3 +139,11 @@ def simulate(baseline, start, end, policy):
     totals.update({k: money(v) for k,v in economic.items()})
     totals['netValue'] = money(totals['valueShippedOnTime'] + totals['recoveryValue'] - totals['decisionCost'] - totals['wasteValue'] - totals['dispositionCostValue'])
     return dict(snapshotDate=baseline.get('snapshotDate', '2026-12-11'), planDate=start.isoformat(), policy=policy, days=days, totals=totals)
+
+
+def preserves_baskets(data, action, start, end):
+    """Compare the complete remaining horizon, not only next week's sales value."""
+    horizon = max(0, (day(end) - day(start)).days)
+    before = allocate(dict(data, dailyProjection=True), start, horizon)
+    after = allocate(dict(apply_action(data, action, start), dailyProjection=True), start, horizon)
+    return sum(after['packed'].values()) + 1e-7 >= sum(before['packed'].values())

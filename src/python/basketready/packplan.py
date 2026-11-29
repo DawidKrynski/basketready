@@ -9,7 +9,7 @@ from .logic import day
 
 DEFAULTS = dict(expediteFixed=75, expeditePerUnit=.15, substitutionPerUnit=.10,
                 handlingPerUnit=.02, inboundShelfDays=90, expediteLeadDays=1,
-                promotionRecovery=.50, donationDeduction=.10, disposalPerUnit=.02)
+                promotionRecovery=.50, donationDeduction=.10, disposalPerUnit=.02, decisionMateriality=250)
 
 
 def money(value):
@@ -20,7 +20,7 @@ def version(data, as_of, horizon):
     # Lists originate from SQL but their physical row order is not an input.
     canonical = {key: sorted(value, key=lambda r: json.dumps(r, sort_keys=True, default=str))
                  if isinstance(value, list) else value for key, value in data.items()}
-    return sha256(json.dumps([3, canonical, str(as_of), horizon], sort_keys=True,
+    return sha256(json.dumps([5, canonical, str(as_of), horizon], sort_keys=True,
                              separators=(',', ':'), default=str).encode()).hexdigest()[:24]
 
 
@@ -71,7 +71,7 @@ def inbound_lots(data, as_of):
     expedited = {p['po']: p['arrival'] for p in data.get('policies', []) if p['kind'] == 'expedite'}
     for row in data.get('inbound', []):
         eta = day(row['eta'])
-        postponements = [p for p in data.get('policies', []) if p['kind'] == 'postpone' and p['po'] == row['po']]
+        postponements = [p for p in data.get('policies', []) if p['kind'] == 'postpone' and p['po'] == row['po'] and (not p.get('lineIds') or row.get('lineId', row['uid']) in p['lineIds'])]
         arrival = eta + timedelta(days=math.ceil(max(0, row.get('delay', 0))))
         if postponements:
             policy = postponements[-1]
@@ -167,6 +167,10 @@ def allocate(data, as_of, horizon):
 def apply_action(data, action, as_of):
     result = deepcopy(data)
     policies = result.setdefault('policies', [])
+    if action['kind'] == 'group':
+        for child in action['actions']:
+            result = apply_action(result, child, as_of)
+        return result
     if action['kind'] == 'substitute':
         for basket in action['baskets']:
             policies.append(dict(kind='substitute', basket=basket, component=action['component'], replacement=action['replacement']))
@@ -187,8 +191,8 @@ def apply_action(data, action, as_of):
         for lot in result['lots']:
             lot['quantity'] = max(lot.get('reserved', 0), lot['quantity'] - quantities.get(lot['uid'], 0))
     elif action['kind'] == 'postpone':
-        policies[:] = [p for p in policies if not (p['kind'] == 'postpone' and p['po'] == action['po'])]
-        policies.append(dict(kind='postpone', po=action['po'], arrival=action['arrival'], notBefore=action.get('notBefore', {})))
+        policies[:] = [p for p in policies if not (p['kind'] == 'postpone' and p['po'] == action['po'] and p.get('lineIds') == action.get('lineIds'))]
+        policies.append(dict(kind='postpone', po=action['po'], arrival=action['arrival'], notBefore=action.get('notBefore', {}), lineIds=action.get('lineIds', [])))
     elif action['kind'] == 'reduce':
         needed = dict(action['needed'])
         for row in sorted(result['inbound'], key=lambda r:(r['eta'], r['uid'])):
@@ -198,7 +202,7 @@ def apply_action(data, action, as_of):
                 needed[key] -= qty
                 row['qty'] = qty
     elif action['kind'] == 'keep':
-        policies.append(dict(kind='buy-reviewed', po=action['po']))
+        policies.append(dict(kind='buy-reviewed', group=action['group']))
     return result
 
 
@@ -258,6 +262,7 @@ def plan(data, as_of, horizon=7, with_options=True):
             b['components'].append(dict(componentId=c, qtyPerBasket=q, eligibleNow=eligible,
                 inboundInHorizon=sum(l['quantity'] for l in inbound if l['component'] == c and day(l['arrival']) <= end),
                 excluded=[dict(reason=k, qty=v) for k, v in sorted(excluded.items())]))
+    data['_optionCache'] = {}
     blockers = []
     for component, rows in sorted(blocked.items()):
         held = [l for l in data['lots'] if l['component'] == component and l['quantity'] > l.get('reserved', 0)
@@ -270,7 +275,7 @@ def plan(data, as_of, horizon=7, with_options=True):
             affectedBaskets=affected, affectedOrders=len({r['orderId'] for r in rows}),
             valueAtRisk=money(sum(r['missing'] * r['unitValue'] for r in rows)), options=[],
             rootCause=f"Insufficient eligible {component} after shared FEFO allocation through {end}.",
-            impact=f"{sum(r['missing'] for r in rows):g} unfilled baskets use this component; overlaps other blockers.",
+            impact=f"{sum(r['missing'] for r in rows):,.0f} unfilled baskets use this component; overlaps other blockers.",
             affectedOrderList=[dict(orderId=r['orderId'], customer=r.get('customer', ''), basket=r['basket'],
                 qty=r['missing'], requestedShipDate=r['due'], value=money(r['missing'] * r['unitValue']))
                 for r in sorted(rows, key=lambda r: (-r['missing']*r['unitValue'], r['uid']))[:50]])
@@ -283,7 +288,7 @@ def plan(data, as_of, horizon=7, with_options=True):
         blockers.append(blocker)
     blockers.sort(key=lambda b: (-b['valueAtRisk'], b['componentId']))
     result = dict(asOf=start.isoformat(), planDate=start.isoformat(), snapshotDate=data.get('snapshotDate', '2026-12-11'),
-                  horizonDays=horizon, planVersion=version({k:v for k,v in data.items() if k != '_planStart'}, start, horizon), totals=t,
+                  horizonDays=horizon, planVersion=version({k:v for k,v in data.items() if not k.startswith('_')}, start, horizon), totals=t,
                   baskets=sorted(baskets.values(), key=lambda b:b['productId']), blockers=blockers, _allocation=a)
     return result
 
@@ -334,20 +339,48 @@ def options(data, blocker, start, horizon, baseline, held, inbound):
         kinds.add(kind)
         if len(selected) == 3:
             break
+    # A local revenue improvement can displace more baskets later in the horizon.
+    future_end = max(start + timedelta(days=horizon), day(data.get('demandHorizon', '2027-01-31')))
+    future_days = (future_end-start).days
+    cache = data.get('_optionCache', {})
+    if 'futureBase' not in cache:
+        cache['futureBase'] = sum(allocate(dict(data, dailyProjection=True), start, future_days)['packed'].values())
+    future_base = cache['futureBase']
+    safe = []
+    for option in selected:
+        key = json.dumps(option['_action'], sort_keys=True)
+        if key not in cache:
+            future = allocate(dict(apply_action(data, option['_action'], start), dailyProjection=True), start, future_days)
+            cache[key] = sum(future['packed'].values()) - future_base
+        delta = cache[key]
+        option['horizonBasketChange'] = delta
+        if delta >= -1e-7:
+            safe.append(option)
+        else:
+            option['tradeOff'] = f'Packs {abs(delta):,.0f} fewer expected baskets through {future_end}; manual choice only.'
+    if not safe:
+        keep = next(o for o in evaluated if o['_action'] == dict(kind='resequence', priority='due'))
+        selected[-1] = keep
+        safe = [keep]
+    best = max(safe, key=lambda o:o['savedValue']-o['costImpact'])
     for i, option in enumerate(selected):
         option['option'] = chr(65 + i)
-        option['recommended'] = i == 0
+        option['recommended'] = option is best
     return selected
 
 
 def public_plan(result):
+    from .packpresentation import display
     result = deepcopy(result)
     for key in list(result):
         if key.startswith('_'):
             result.pop(key)
-    for blocker in result.get('blockers', []) + result.get('decisions', []):
+    decisions = result.get('decisions', result.get('blockers', []))
+    result['decisions'] = decisions[:10]
+    result['blockers'] = result['decisions']
+    for blocker in result['decisions']:
         for key in ('rootCause', 'impact', 'affectedOrderList'):
             blocker.pop(key, None)
         for option in blocker['options']:
             option.pop('_action', None)
-    return result
+    return display(result)

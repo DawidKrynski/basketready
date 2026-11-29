@@ -6,6 +6,7 @@ from .runtime import today, query
 from .packdata import snapshot
 from .packplan import plan, public_plan
 from .packprojection import enrich
+from .packpresentation import display, decision_page
 
 
 def evaluated(data, as_of, horizon, with_options=True):
@@ -47,7 +48,7 @@ def clean_blocker(b):
     b = deepcopy(b)
     for o in b['options']:
         o.pop('_action', None)
-    return b
+    return display(b)
 
 
 def graph(data, result, component, uid):
@@ -108,9 +109,16 @@ def pick_list(data, result):
     return dict(lines=lines, planVersion=result['planVersion'])
 
 
-def dispatch(endpoint, uid='', as_of='', horizon='7', component='', body='', start='', end='', policy='none', decision_type=''):
+def dispatch(endpoint, uid='', as_of='', horizon='7', component='', body='', start='', end='', policy='none', decision_type='', offset='0', limit='10'):
     try:
         as_of, horizon = parameters(as_of, horizon)
+        if endpoint == 'decisions':
+            try:
+                if str(int(offset)) != str(offset) or str(int(limit)) != str(limit) or int(offset) < 0 or not 1 <= int(limit) <= 100:
+                    raise ValueError()
+                offset, limit = int(offset), int(limit)
+            except (ValueError, TypeError):
+                raise APIError(400, 'invalid-parameters', 'offset must be a nonnegative integer; limit must be 1..100')
         if endpoint == 'simulate':
             start = start or as_of
             end = end or '2027-01-31'
@@ -126,7 +134,7 @@ def dispatch(endpoint, uid='', as_of='', horizon='7', component='', body='', sta
                     raise ValueError()
             except (ValueError, TypeError):
                 raise APIError(400, 'invalid-parameters', 'Simulation requires 2026-12-14 <= from <= to <= 2027-01-31 and policy none or recommended')
-            return 200, simulation_result(json.loads(stored[0][0]), start, end, policy)
+            return 200, display(simulation_result(json.loads(stored[0][0]), start, end, policy))
         if endpoint == 'decide':
             return 200, decide(uid, body, as_of, horizon)
         with locked():
@@ -143,8 +151,7 @@ def dispatch(endpoint, uid='', as_of='', horizon='7', component='', body='', sta
         if endpoint == 'decisions':
             if decision_type and decision_type not in ('shortage', 'waste', 'buying', 'humidity'):
                 raise APIError(400, 'invalid-type', 'type must be shortage, waste, buying or humidity')
-            return 200, dict(snapshotDate=result['snapshotDate'], planDate=as_of, planVersion=result['planVersion'],
-                             decisions=[clean_blocker(b) for b in result['decisions'] if not decision_type or b['type'] == decision_type])
+            return 200, decision_page(result, decision_type, offset, limit)
         if endpoint == 'blocker':
             found = next((b for b in result['blockers'] if b['issueUid'] == uid), None)
             if not found:
@@ -155,7 +162,7 @@ def dispatch(endpoint, uid='', as_of='', horizon='7', component='', body='', sta
                 raise APIError(400, 'invalid-parameters', 'componentId or issueUid is required')
             return 200, graph(data, result, component, uid)
         if endpoint == 'picks':
-            return 200, pick_list(data, result)
+            return 200, display(pick_list(data, result))
         raise APIError(404, 'not-found', 'Unknown endpoint')
     except APIError as exc:
         return exc.status, exc.body
@@ -250,13 +257,13 @@ def with_humidity(data, result):
         b['affectedOrders'] = len({r['orderId'] for r in affected})
         b['valueAtRisk'] = round(sum(r['value'] for r in affected), 2)
         b['affectedOrderList'] = sorted(affected, key=lambda r:(-r['value'], r['orderId'], r['basket']))[:50]
-        b['impact'] = f"{sum(r['qty'] for r in affected):g} unfilled baskets exposed to this humidity event; overlaps component blockers."
+        b['impact'] = f"{sum(r['qty'] for r in affected):,.0f} unfilled baskets exposed to this humidity event; overlaps component blockers."
         # The full shared plan is evaluated for each action; overlapping risks are not additive.
         b['options'] = options(dict(data, bom=[r for r in data['bom'] if not r.get('alternate')]), b,
                                day(result['asOf']), result['horizonDays'], result['totals'], held, [])
         b['options'] = [o for o in b['options'] if o['_action']['kind'] in ('release','resequence')][:2]
         for i,o in enumerate(b['options']):
-            o['option'] = chr(65+i); o['recommended'] = i == 0
+            o['option'] = chr(65+i)
         result['blockers'].append(b)
     return result
 
@@ -274,9 +281,10 @@ def update_scenarios(issue, blocker):
         scenario = iris.cls('SC.Core.Data.Internal.ActionScenario')._New()
         for field, value in dict(optionNumber=o['option'], optionName=o['name'], description=o['description'],
                                  costImpact=o['costImpact'], feasibility=1, recommended=int(o['recommended']),
-                                 supportingData=json.dumps({k:o[k] for k in ('savedValue', 'savedBaskets', 'netValue', 'cashSaved', 'cashDeferred', 'futureWasteAvoided', 'movedUnits', 'recoveredUnits') if k in o})).items():
+                                 supportingData=json.dumps({k:display(o)[k] for k in ('savedValue', 'savedBaskets', 'netValue', 'cashSaved', 'cashDeferred', 'futureWasteAvoided', 'movedUnits', 'recoveredUnits') if k in o})).items():
             setattr(scenario, field, value)
         analysis.scenarios.Insert(scenario)
+    analysis.recommendation = blocker.get('why', '')[:512]
     analysis.rootCauseAnalysis = blocker['rootCause'][:512]
     analysis.impactAnalysis = blocker['impact'][:512]
     checked(analysis._Save())
@@ -295,7 +303,7 @@ def sync_issues(data, result):
             continue
         old = query('SELECT planVersion FROM BasketReady_Data.Blocker WHERE uid=?', uid)
         if not old or old[0][0] != result['planVersion']:
-            save('BasketReady.Data.Blocker', uid, payload=json.dumps(b), planVersion=result['planVersion'],
+            save('BasketReady.Data.Blocker', uid, payload=json.dumps(dict(b, options=[dict(display(o), _action=o['_action']) for o in b['options']])), planVersion=result['planVersion'],
                  asOf=result['asOf'], horizon=result['horizonDays'])
         issue = open_record('SC.Data.Issue', uid)
         is_new = issue is None
@@ -304,11 +312,15 @@ def sync_issues(data, result):
             issue = iris.cls('SC.Data.Issue')._New()
             issue.uid = uid
             issue.triggerType = 'API'; issue.triggerObjectId = 'BasketReadyPack'
-            issue.impactedObjectType = 'PurchaseOrder' if b['type'] == 'buying' else 'Product'
+            issue.impactedObjectType = 'PurchaseOrder' if b.get('purchaseOrderId') else 'Product'
             issue.impactedObjectId = b.get('purchaseOrderId') or b['componentId']
             issue.source = 'BasketReady'
         elif issue.processName != 'BasketReady.Process.BlockerAnalysis':
             rerun = True
+        if b.get('purchaseOrderId') and (issue.impactedObjectType != 'PurchaseOrder' or issue.impactedObjectId != b['purchaseOrderId']):
+            issue.impactedObjectType = 'PurchaseOrder'
+            issue.impactedObjectId = b['purchaseOrderId']
+            checked(issue._Save())
         if b.get('reviewed') and issue is not None:
             b['status'] = 'closed'
             continue
@@ -359,6 +371,48 @@ def refresh():
         return sync_issues(data, evaluated(data, as_of, 7))
 
 
+def completed_workflow(uid, option, analysis_id, triggered=False):
+    """Accept native completion only for the exact analysis and selected option."""
+    issues = query('SELECT ID,status,resolutionType FROM SC_Data.Issue WHERE uid=?', uid)
+    rows = query('SELECT TOP 1 ID,actionTaken,resolution,workflowId FROM SC_Core_Data_Internal.IssueAnalysis WHERE issueId=? ORDER BY runSequence DESC', issues[0][0]) if issues else []
+    return bool(issues and ((triggered and issues[0][1] == 'workflow action triggered')
+                or (not triggered and issues[0][1] == 'closed' and issues[0][2] == 'bpl'))
+                and rows and str(rows[0][0]) == str(analysis_id) and rows[0][1] == option
+                and rows[0][2] == 'workflowAction' and rows[0][3])
+
+
+def acknowledge_workflow(uid, option, analysis_id):
+    import iris, time
+    # The resumed BPL can arrive before completeissueworkflow commits its status.
+    deadline = time.monotonic() + 3
+    while True:
+        if completed_workflow(uid, option, analysis_id):
+            return
+        issue = open_record('SC.Data.Issue', uid)
+        checked(issue._Reload())
+        status = iris.cls('SC.Core.Util.IssueUtil').WorkflowActionStatus(uid, 1)
+        if completed_workflow(uid, option, analysis_id):
+            return
+        try:
+            checked(status)
+            return
+        except RuntimeError as exc:
+            if 'is not in Workflow action triggered status' in str(exc) and completed_workflow(uid, option, analysis_id, triggered=True):
+                # SCO 1.7.3 can reject this transition even while SQL confirms the
+                # exact triggered workflow. Complete that native Issue directly;
+                # never use this fallback for another analysis, option or closure.
+                checked(issue._Reload())
+                issue.status = 'closed'
+                issue.resolutionType = 'bpl'
+                issue.resolutionNote = 'Applied native workflow option ' + option
+                checked(issue._Save())
+                return
+            if time.monotonic() >= deadline:
+                states = query('SELECT status,resolutionType FROM SC_Data.Issue WHERE uid=?', uid)
+                raise RuntimeError('Native workflow acknowledgement timed out: ' + str(states))
+            time.sleep(.05)
+
+
 def prepare(uid, payload, as_of, horizon, native=False):
     import iris
     if not isinstance(payload, dict) or not isinstance(payload.get('option'), str) or not isinstance(payload.get('planVersion'), str):
@@ -393,7 +447,9 @@ def prepare(uid, payload, as_of, horizon, native=False):
         issue = open_record('SC.Data.Issue', uid)
         if issue is None:
             raise APIError(404, 'not-found', 'Unknown native issue')
-        if issue.status != ('workflow action triggered' if native else 'workflow'):
+        latest = query('SELECT TOP 1 ID FROM SC_Core_Data_Internal.IssueAnalysis WHERE issueId=? ORDER BY runSequence DESC', issue._Id())
+        analysis_id = latest[0][0] if latest else None
+        if issue.status != ('workflow action triggered' if native else 'workflow') and not (native and completed_workflow(uid, payload['option'], analysis_id)):
             raise APIError(409, 'workflow-not-ready', 'Native analysis is not awaiting a decision')
         if query("SELECT uid FROM BasketReady_Data.Decision WHERE state='pending'"):
             raise APIError(409, 'decision-in-progress', 'Another packing decision is being applied')
@@ -402,7 +458,7 @@ def prepare(uid, payload, as_of, horizon, native=False):
             update_scenarios(issue, b)
             save('BasketReady.Data.Decision', uid, optionNumber=payload['option'], planVersion=result['planVersion'],
                  state='pending', comment=payload.get('comment', ''), payload=json.dumps(dict(action=option['_action'],
-                    asOf=as_of, horizon=horizon)), result='')
+                    asOf=as_of, horizon=horizon, analysisId=str(analysis_id))), result='')
             iris.tcommit()
         except Exception:
             iris.trollbackone(); raise
@@ -438,12 +494,16 @@ def decide(uid, body, as_of, horizon):
     raise APIError(503, 'decision-pending', 'Native workflow is still applying; retry the identical decision')
 
 
-def apply_decision(uid, option_number):
+def apply_decision(uid, option_number, analysis_id=''):
     import iris
     from .packplan import apply_action, version
     with locked():
         decision = open_record('BasketReady.Data.Decision', uid)
         cached = query('SELECT planVersion,asOf,horizon FROM BasketReady_Data.Blocker WHERE uid=?', uid)[0]
+        issue = open_record('SC.Data.Issue', uid)
+        latest = query('SELECT TOP 1 ID FROM SC_Core_Data_Internal.IssueAnalysis WHERE issueId=? ORDER BY runSequence DESC', issue._Id())
+        if analysis_id and (not latest or str(latest[0][0]) != str(analysis_id)):
+            return  # A terminated older BPL must not act on a replacement workflow.
         if decision is None or (decision.state == 'applied' and decision.planVersion != cached[0]):
             # Direct native workflow users get the same guarded decision path, including reopened issues.
             prepare(uid, dict(option=option_number, planVersion=cached[0]), cached[1], int(cached[2]), native=True)
@@ -451,6 +511,8 @@ def apply_decision(uid, option_number):
         if decision.state == 'applied':
             return
         request = json.loads(decision.payload)
+        if analysis_id and str(request.get('analysisId')) != str(analysis_id):
+            return
         data = snapshot(request['asOf'])
         if decision.planVersion != version(data, request['asOf'], request['horizon']) or decision.optionNumber != option_number:
             decision.state = 'failed'; checked(decision._Save())
@@ -460,6 +522,10 @@ def apply_decision(uid, option_number):
         changed_plan = plan(changed, request['asOf'], request['horizon'], with_options=False)
         iris.tstart()
         try:
+            # SCO can synchronize a completed workflow task while we calculate.
+            # Acknowledge it before the slow projection, in the same transaction
+            # as every native effect and the durable receipt.
+            acknowledge_workflow(uid, option_number, request.get('analysisId'))
             action = request['action']
             if action['kind'] == 'expedite':
                 p = next(p for p in changed['policies'] if p['kind'] == 'expedite' and p['po'] == action['po'])
@@ -504,7 +570,6 @@ def apply_decision(uid, option_number):
             result = dict(snapshotDate=new_data['snapshotDate'], planDate=request['asOf'],
                           issueUid=uid, option=option_number, status='closed', reservations=count,
                           pickListLines=len(pick_list(new_data, new_plan)['lines']), planVersion=new_plan['planVersion'], replayed=False)
-            checked(iris.cls('SC.Core.Util.IssueUtil').WorkflowActionStatus(uid, 1))
             save('BasketReady.Data.DecisionReceipt', receipt_uid, optionNumber=option_number, result=json.dumps(result))
             decision.state = 'applied'; decision.result = json.dumps(result)
             checked(decision._Save())
@@ -527,6 +592,10 @@ def persist_operational_action(uid, action, data, as_of):
     """Called inside the decision transaction. Native rows and receipt commit together."""
     import iris
     kind = action['kind']
+    if kind == 'group':
+        for child in action['actions']:
+            persist_operational_action(uid, child, data, as_of)
+        return
     if kind == 'dispose':
         from hashlib import sha256
         for row in action['lots']:
@@ -543,11 +612,15 @@ def persist_operational_action(uid, action, data, as_of):
     po = open_record('SC.Data.PurchaseOrder', action['po'])
     po.changeOrderDate = as_of + ' 00:00:00'
     if kind == 'postpone':
-        po.requestedDeliveryDate = action['arrival'] + ' 00:00:00'
-        for line_id, in query('SELECT uid FROM SC_Data.PurchaseOrderLine WHERE purchaseOrderId=?', action['po']):
+        for line_id in action.get('lineIds', []):
             line = open_record('SC.Data.PurchaseOrderLine', line_id)
-            line.requestedDeliveryDate = action['arrival'] + ' 00:00:00'
+            original = next(r for r in data['poLines'] if r['uid'] == line_id)
+            # Preserve later requested dates and unrelated components on the PO.
+            line.requestedDeliveryDate = max(str(original['due'])[:10], action['arrival']) + ' 00:00:00'
             checked(line._Save())
+        dates = query("SELECT COALESCE(requestedDeliveryDate,?) FROM SC_Data.PurchaseOrderLine WHERE purchaseOrderId=? AND (status IS NULL OR status NOT IN ('Closed','Cancelled'))", po.requestedDeliveryDate, action['po'])
+        if dates:
+            po.requestedDeliveryDate = min(str(r[0]) for r in dates)
     else:
         for line_id, needed in action['needed'].items():
             line = open_record('SC.Data.PurchaseOrderLine', line_id)

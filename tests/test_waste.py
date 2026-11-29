@@ -92,3 +92,28 @@ def test_future_good_stock_is_not_called_waste_and_reservations_are_excluded():
     assert projection(d, '2026-12-14', '2027-01-31')['units'] == 0
     d['lots'][0]['expiry'] = '2027-01-01'
     assert projection(d, '2026-12-14', '2027-01-31')['units'] == 7
+
+
+def test_waste_protects_stock_when_other_component_can_arrive_or_hold_can_release():
+    d = fixture()
+    d['orders'][0].update(qty=2, due='2026-12-16')
+    d['lots'][0].update(quantity=10, expiry='2027-01-10')
+    d['bom'].append(dict(basket='P', component='X', qty=1))
+    d['unitCosts'] = {'C':3}
+    p = projection(d, '2026-12-14', '2027-01-31')
+    assert p['units'] == 10
+    opts = waste_decisions(d, '2026-12-14', '2027-01-31', p)[0]['options']
+    assert opts[1]['movedUnits'] == 6  # four units protected despite missing X
+    d = apply_action(d, opts[1]['_action'], '2026-12-14')
+    d['lots'].append(dict(d['lots'][0], uid='LX', component='X', quantity=2))
+    assert projection(d, '2026-12-14', '2027-01-31')['allocation']['packed']['O-1'] == 2
+
+
+def test_physical_disposal_floors_fractional_unused_stock():
+    d = fixture()
+    d['orders'] = []
+    d['forecast'] = [dict(uid='F', basket='P', location='LOC-WARE-001', start='2026-12-14', days=3, qty=1)]
+    d['lots'][0].update(quantity=10, expiry='2027-01-06')
+    d['unitCosts'] = {'C':3}
+    opts = waste_decisions(d, '2026-12-14', '2027-01-31', projection(d, '2026-12-14', '2027-01-31'))[0]['options']
+    assert opts[1]['movedUnits'] == 8
