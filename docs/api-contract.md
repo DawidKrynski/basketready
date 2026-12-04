@@ -83,9 +83,12 @@ Shortage options expose `horizonBasketChange`; negative-volume choices have a
   the warehouses with unmet component demand. When components share a
   recommended expedite, one `BR-SHT-<PO prefix>-<YYYYMMDD>` PurchaseOrder Issue
   carries `relatedComponentIds` and the union of distinct alternatives. Its benefit
-  is evaluated once, not summed from component decisions.
+  is evaluated once, not summed from component decisions. `componentLocations`
+  retains each component's affected warehouses. Exposure and order counts use
+  distinct sales lines before the top-50 detail limit; detail rows include `lineId`
+  so separate lines of the same product and order remain distinct.
 - Humidity: reused native daily humidity Issue, two choices, optional
-  `relatedComponentIds`. Inspection/release affects exposed lots.
+  `relatedComponentIds` and `componentLocations`. Inspection/release affects exposed lots.
 - Waste: Product Issue `BR-WST-<component>-<YYYYMMDD>`, with `units`, `lots[]`.
   A prioritizes this week's baskets (`recoveredUnits`); B short-dated promotion;
   C donation; D write-off. B/C/D include `movedUnits`, persist native
@@ -131,6 +134,9 @@ Native workflow may return 409 `workflow-not-ready` or `decision-in-progress`.
 - `GET /pick-list`: `asOf`; `{snapshotDate,planDate,lines,planVersion}`. Physical
   real-order picks only, ordered by zone/component; includes existing reservations.
 - `GET /graph`: `componentId` or `issueUid`; `{nodes,edges,valueAtRisk}` plus dates.
+  Component lookup includes every component of a merged decision; an explicit
+  `issueUid` takes precedence. Component and basket node values use their own
+  affected lines, while shipment quantities sum all relevant receipt lines.
   Shortages show shipment/component/basket/order/value; waste/buying show exposure.
   Native issue/session deep links are not fabricated; use UID in the SCO portal.
 - `GET /simulate`: `from` defaults to plan date, `to` to 2027-01-31,

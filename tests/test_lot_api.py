@@ -27,7 +27,7 @@ def warehouse(monkeypatch):
             return [(args[0],)] if args[0] == 'C' else []
         if sql == 'SELECT uid FROM SC_Data.Location WHERE uid=?':
             return [(args[0],)] if args[0] in ('WARE', 'REMOTE') else []
-        if 'FROM SC_Data.ProductInventory' in sql:
+        if sql.startswith('SELECT uid,productId,quantity,quantityReserved,expirationDate,lotNumber,siteLocationId'):
             fields = ('uid', 'productId', 'quantity', 'quantityReserved',
                       'expirationDate', 'lotNumber', 'siteLocationId')
             columns = sql.split('SELECT ', 1)[1].split('FROM', 1)[0].strip().split(',')
@@ -36,7 +36,7 @@ def warehouse(monkeypatch):
         for table, field in [('PackLotZone', 'zones'), ('PackComponent', 'sensitive'),
                              ('HumidityDay', 'humidity'), ('Issue', 'issues'),
                              ('PackDisposition', 'dispositions')]:
-            if 'FROM SC_Data.' + table in sql:
+            if 'FROM SC_Data.' in sql and sql.split('FROM SC_Data.', 1)[1].split()[0] == table:
                 return deepcopy(state[field])
         if 'FROM BasketReady_Data.Policy' in sql:
             return [(json.dumps(p),) for p in state['policies']]
@@ -56,7 +56,7 @@ def test_next_lot_skips_held_stock_and_explains_the_exclusion(warehouse):
     assert 'eligible' not in body['lot'] and 'reason' not in body['lot']
     assert 'lots' not in body
     inventory_calls = [(sql, args) for sql, args in warehouse['calls']
-                       if 'FROM SC_Data.ProductInventory' in sql]
+                       if sql.startswith('SELECT uid,productId,quantity,quantityReserved,expirationDate,lotNumber,siteLocationId')]
     assert all('WHERE productId=?' in sql and args == ('C',) for sql, args in inventory_calls)
 
 
@@ -99,6 +99,46 @@ def test_no_eligible_stock_returns_404_with_hold_evidence(warehouse):
     assert status == 404 and body['lot'] is None
     assert len(body['skipped']) == 2
     assert all(row['reason'] == 'humidity hold' for row in body['skipped'])
+
+
+def test_missing_stock_returns_an_empty_list_and_no_next_lot(warehouse):
+    warehouse['lots'] = []
+
+    assert runtime.lots('C')[1]['lots'] == []
+    status, body = runtime.lots('C', next_only=True)
+
+    assert status == 404 and body['lot'] is None and body['skipped'] == []
+    assert not any('FROM BasketReady_Data.Policy' in sql for sql, _ in warehouse['calls'])
+
+
+def test_release_cannot_restore_disposed_or_undated_stock(warehouse):
+    warehouse['lots'] = [('UNDATED', 'C', 10, 0, None, 'U', 'WARE'),
+                         ('DISPOSED', 'C', 10, 2, '2027-02-01', 'D', 'WARE')]
+    warehouse['dispositions'] = [('DISPOSED', 8)]
+    warehouse['policies'] = [dict(kind='release', lotUid=uid) for uid in ('UNDATED', 'DISPOSED')]
+
+    status, body = runtime.lots('C', next_only=True)
+
+    assert status == 404 and body['lot'] is None
+    assert body['skipped'] == [dict(uid='DISPOSED', expirationDate='2027-02-01',
+                                   reason='no available quantity'),
+                               dict(uid='UNDATED', expirationDate=None,
+                                    reason='unknown expiration date')]
+    assert not any('FROM BasketReady_Data.Policy' in sql for sql, _ in warehouse['calls'])
+
+
+def test_next_lot_keeps_timestamp_fefo_order_after_excluding_a_hold(warehouse):
+    warehouse['lots'] = [('LATE', 'C', 10, 0, '2027-02-01 19:00:00', 'L', 'WARE'),
+                         ('EARLY', 'C', 10, 0, '2027-02-01 08:00:00', 'E', 'WARE'),
+                         ('HELD', 'C', 10, 0, '2027-02-01 07:00:00', 'H', 'WARE')]
+    warehouse['zones'] = [('LATE', 'dry room'), ('EARLY', 'dry room')]
+
+    status, listing = runtime.lots('C')
+    assert status == 200 and [row['uid'] for row in listing['lots']] == ['HELD', 'EARLY', 'LATE']
+    status, body = runtime.lots('C', next_only=True)
+
+    assert status == 200 and body['lot']['uid'] == 'EARLY'
+    assert body['skipped'] == [dict(uid='HELD', expirationDate='2027-02-01', reason='humidity hold')]
 
 
 @pytest.mark.parametrize('disposed,available', [(3, 5), (8, 0), (12, 0)])

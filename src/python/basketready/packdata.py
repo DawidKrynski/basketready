@@ -16,12 +16,26 @@ def number(value):
 
 def inventory(item=None):
     """One stock projection for planning and the next-lot API; source rows stay intact."""
-    zones = dict(query('SELECT lotUid,zone FROM SC_Data.PackLotZone'))
+    sql = '''SELECT uid,productId,quantity,quantityReserved,expirationDate,lotNumber,siteLocationId
+             FROM SC_Data.ProductInventory'''
+    args = (item,) if item is not None else ()
+    lots = records(sql + (' WHERE productId=?' if args else ''),
+                   'uid component quantity reserved expiry lotNumber location', *args)
+    if not lots:
+        return []
+    zones = dict(query('''SELECT z.lotUid,z.zone FROM SC_Data.PackLotZone z''' + (
+        ' JOIN SC_Data.ProductInventory i ON i.uid=z.lotUid WHERE i.productId=?' if args else ''), *args))
     sensitivity = {uid: bool(int(value)) for uid, value in query(
-        'SELECT productId,humiditySensitive FROM SC_Data.PackComponent') if value not in (None, '')}
+        'SELECT productId,humiditySensitive FROM SC_Data.PackComponent' + (
+            ' WHERE productId=?' if args else ''), *args) if value not in (None, '')}
+    location_filter = ''' AND EXISTS (SELECT 1 FROM SC_Data.ProductInventory i
+                                     WHERE i.siteLocationId=h.locationId AND i.productId=?)''' if args else ''
     humidity = records('''SELECT h.uid,h.locationId,h.day FROM SC_Data.HumidityDay h
-                          WHERE h.maxHumidityPct>=h.threshold''', 'uid location day')
-    humidity_issues = dict(query("SELECT impactedObjectId,uid FROM SC_Data.Issue WHERE triggerObjectId='BR_HumidityHigh'"))
+                          WHERE h.maxHumidityPct>=h.threshold''' + location_filter, 'uid location day', *args)
+    humidity_issues = dict(query('''SELECT impactedObjectId,uid FROM SC_Data.Issue
+                                   WHERE triggerObjectId='BR_HumidityHigh' ''' + (
+        '''AND impactedObjectId IN (SELECT h.uid FROM SC_Data.HumidityDay h
+                                   WHERE h.maxHumidityPct>=h.threshold''' + location_filter + ')' if args else ''), *args))
     holds = defaultdict(list)
     for r in humidity:
         dt = r['day']
@@ -29,10 +43,6 @@ def inventory(item=None):
             from datetime import date
             dt = date(1840, 12, 31) + timedelta(days=dt)
         holds[r['location']].append(dict(from_=day(dt).isoformat(), issueUid=humidity_issues.get(r['uid'])))
-    sql = '''SELECT uid,productId,quantity,quantityReserved,expirationDate,lotNumber,siteLocationId
-             FROM SC_Data.ProductInventory'''
-    lots = records(sql + (' WHERE productId=?' if item else ''),
-                   'uid component quantity reserved expiry lotNumber location', *([item] if item else []))
     for r in lots:
         r['quantity'], r['reserved'] = number(r['quantity']), number(r['reserved'])
         r['expiry'] = str(r['expiry']) if r['expiry'] else None
@@ -40,7 +50,9 @@ def inventory(item=None):
         # Holds persist until inspection. Dry room lots are protected.
         r['holds'] = [dict(**{'from': h['from_']}, issueUid=h['issueUid']) for h in holds[r['location']]] if sensitive(r['component'], sensitivity) and r['zone'] != 'dry room' else []
     removed = {uid: number(qty) for uid, qty in query(
-        'SELECT lotUid,SUM(quantity) FROM SC_Data.PackDisposition GROUP BY lotUid')}
+        'SELECT d.lotUid,SUM(d.quantity) FROM SC_Data.PackDisposition d' + (
+            ' JOIN SC_Data.ProductInventory i ON i.uid=d.lotUid WHERE i.productId=?' if args else '') +
+        ' GROUP BY d.lotUid', *args)}
     for lot in lots:
         lot['quantity'] = max(lot['reserved'], lot['quantity'] - removed.get(lot['uid'], 0))
     return lots

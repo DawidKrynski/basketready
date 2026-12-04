@@ -89,12 +89,15 @@ def lots(item, as_of=None, min_days=21, location=None, next_only=False):
                  quantity=lot['quantity'], reserved=lot['reserved'], expirationDate=lot['expiry'])
             for lot in stock]
     entries = lot_list(rows, item, as_of, min_days, location)
-    policies = {'policies': [json.loads(row[0]) for row in query(
-        'SELECT payload FROM BasketReady_Data.Policy')]}
-    by_uid = {lot['uid']: lot for lot in stock}
-    for entry in entries:
-        if entry['eligible'] and is_held(by_uid[entry['uid']], day(as_of), policies):
-            entry.update(eligible=False, reason='humidity hold')
+    eligible = [entry for entry in entries if entry['eligible']]
+    if eligible:
+        policies = [json.loads(row[0]) for row in query('SELECT payload FROM BasketReady_Data.Policy')]
+        releases = {p['lotUid'] for p in policies if p['kind'] == 'release'}
+        by_uid = {lot['uid']: lot for lot in stock}
+        stamp = day(as_of)
+        for entry in eligible:
+            if is_held(by_uid[entry['uid']], stamp, {}, releases=releases):
+                entry.update(eligible=False, reason='humidity hold')
     body = {"item": item, "asOf": as_of, "minDays": min_days}
     if not next_only:
         return 200, dict(body, lots=entries)

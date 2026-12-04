@@ -50,7 +50,11 @@ C records review of the group. No cancellation fee is assumed. Cash saved is not
 profit; potential future expiry savings are not added to it.
 
 Shortages solved by the same expedited PO become one decision with alternatives
-and benefit evaluated once for the shared plan. Expedite costs **$75/PO plus
+and benefit evaluated once for the shared plan. Its exposure is the union of
+affected sales lines, independent of the top-50 detail limit. Graphs preserve
+component-to-warehouse relationships and include every related component and
+receipt line, without adding unrelated orders from another warehouse.
+Expedite costs **$75/PO plus
 $0.15/unit**, with **one-day** lead time; alternate approval costs **$0.10/unit**;
 inspection costs **$0.02/unit**. A recommendation must preserve the full horizon
 basket count. Volume-reducing alternatives have an explicit trade-off and require

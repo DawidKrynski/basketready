@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { DecisionGate } from "../src/decision-gate.ts";
 import { createPlanRefresh } from "../src/plan-refresh.ts";
 
 function deferred() {
@@ -100,4 +101,78 @@ test("post-write refresh starts immediately when no read is in flight", async ()
   const load = createPlanRefresh(async () => { calls += 1; });
   await load(false, true);
   assert.equal(calls, 1);
+});
+
+test("concurrent post-write callers share one fresh read and its failure", async () => {
+  const old = deferred();
+  const fresh = deferred();
+  let calls = 0;
+  const load = createPlanRefresh(() => {
+    calls += 1;
+    return calls === 1 ? old.promise : fresh.promise;
+  });
+  const before = load();
+  const first = load(false, true);
+  const second = load(false, true);
+  const firstFailure = assert.rejects(first, /Fresh read failed/);
+  const secondFailure = assert.rejects(second, /Fresh read failed/);
+  old.resolve();
+  await before;
+  await Promise.resolve();
+  assert.equal(calls, 2);
+  fresh.reject(new Error("Fresh read failed"));
+  await Promise.all([firstFailure, secondFailure]);
+  assert.equal(calls, 2);
+});
+
+test("a later write requires another read after an earlier post-write read", async () => {
+  const requests = [deferred(), deferred(), deferred()];
+  let calls = 0;
+  const load = createPlanRefresh(() => requests[calls++].promise);
+  const before = load();
+  const firstWrite = load(false, true);
+  requests[0].resolve();
+  await before;
+  await Promise.resolve();
+  assert.equal(calls, 2);
+  const laterWrite = load(false, true);
+  requests[1].resolve();
+  await firstWrite;
+  await Promise.resolve();
+  assert.equal(calls, 3);
+  requests[2].resolve();
+  await laterWrite;
+});
+
+test("a write during remaining view work stays blocked until the next plan read", async () => {
+  const gate = new DecisionGate();
+  const view = deferred();
+  const freshPlan = deferred();
+  const freshReadStarted = deferred();
+  let calls = 0;
+  const load = createPlanRefresh(async () => {
+    const revision = gate.beginRefresh();
+    calls += 1;
+    if (calls === 1) {
+      assert.equal(gate.acceptPlan(revision, "plan-v1"), true);
+      await view.promise;
+    } else {
+      freshReadStarted.resolve();
+      await freshPlan.promise;
+      assert.equal(gate.acceptPlan(revision, "plan-v2"), true);
+    }
+  });
+  const initial = load();
+  assert.equal(gate.beginDecision("plan-v1"), true);
+  const afterWrite = load(false, true);
+  assert.equal(gate.canDecide("plan-v1"), false);
+  view.resolve();
+  await initial;
+  await freshReadStarted.promise;
+  assert.equal(gate.canDecide("plan-v1"), false);
+  assert.equal(gate.canDecide("plan-v2"), false);
+  freshPlan.resolve();
+  await afterWrite;
+  assert.equal(gate.canDecide("plan-v1"), false);
+  assert.equal(gate.beginDecision("plan-v2"), true);
 });

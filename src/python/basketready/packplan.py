@@ -20,7 +20,7 @@ def version(data, as_of, horizon):
     # Lists originate from SQL but their physical row order is not an input.
     canonical = {key: sorted(value, key=lambda r: json.dumps(r, sort_keys=True, default=str))
                  if isinstance(value, list) else value for key, value in data.items()}
-    return sha256(json.dumps([6, canonical, str(as_of), horizon], sort_keys=True,
+    return sha256(json.dumps([7, canonical, str(as_of), horizon], sort_keys=True,
                              separators=(',', ':'), default=str).encode()).hexdigest()[:24]
 
 
@@ -55,13 +55,16 @@ def recipes(data):
     return result
 
 
-def is_held(lot, stamp, data):
-    releases = {p['lotUid'] for p in data.get('policies', []) if p['kind'] == 'release'}
+def is_held(lot, stamp, data, releases=None):
+    if not lot.get('holds'):
+        return False
+    if releases is None:
+        releases = {p['lotUid'] for p in data.get('policies', []) if p['kind'] == 'release'}
     return lot['uid'] not in releases and any(day(h['from']) <= stamp
                and (not h.get('to') or stamp <= day(h['to'])) for h in lot.get('holds', []))
 
 
-def exclusion(lot, stamp, data):
+def exclusion(lot, stamp, data, releases=None):
     if lot.get('removed'):
         return 'removed by decision'
     if not lot.get('expiry'):
@@ -71,7 +74,7 @@ def exclusion(lot, stamp, data):
         return 'expired'
     if days <= 21:
         return 'expires within 21 days'
-    if is_held(lot, stamp, data):
+    if is_held(lot, stamp, data, releases):
         return 'humidity hold'
     return None
 
@@ -103,6 +106,7 @@ def allocate(data, as_of, horizon):
     start = day(as_of)
     end = start + timedelta(days=horizon)
     data = dict(data, _planStart=start.isoformat())
+    releases = {p['lotUid'] for p in data.get('policies', []) if p['kind'] == 'release'}
     orders = demand(data, end)
     by_recipe = recipes(data)
     high_value = any(p['kind'] == 'resequence' for p in data.get('policies', []))
@@ -127,7 +131,7 @@ def allocate(data, as_of, horizon):
     for offset in range(horizon + 1):
         stamp = start + timedelta(days=offset)
         pools = {component: [lot for lot in items if stock[lot['uid']] > 0
-                  and day(lot['arrival']) <= stamp and not exclusion(lot, stamp, data)]
+                  and day(lot['arrival']) <= stamp and not exclusion(lot, stamp, data, releases)]
                  for component, items in by_component.items()}
         available = {c: sum(stock[l['uid']] for l in items) for c, items in pools.items()}
         for order in orders:
@@ -240,6 +244,7 @@ def totals(allocation):
 def plan(data, as_of, horizon=7, with_options=True):
     start, end = day(as_of), day(as_of) + timedelta(days=horizon)
     data = dict(data, _planStart=start.isoformat())
+    releases = {p['lotUid'] for p in data.get('policies', []) if p['kind'] == 'release'}
     a = allocate(data, start, horizon)
     t = totals(a)
     names = data.get('names', {})
@@ -277,7 +282,7 @@ def plan(data, as_of, horizon=7, with_options=True):
                 if lot['component'] != c or lot.get('location', 'LOC-WARE-001') not in locations:
                     continue
                 qty = max(0, lot['quantity'] - lot.get('reserved', 0))
-                reason = exclusion(lot, start, data)
+                reason = exclusion(lot, start, data, releases)
                 if reason:
                     excluded[reason] += qty
                 else:
@@ -292,7 +297,7 @@ def plan(data, as_of, horizon=7, with_options=True):
         locations = {r.get('location', 'LOC-WARE-001') for r in rows}
         held = [l for l in data['lots'] if l['component'] == component and l['quantity'] > l.get('reserved', 0)
                 and l.get('location', 'LOC-WARE-001') in locations
-                and any(is_held(l, start + timedelta(days=d), data) for d in range(horizon + 1))]
+                and any(is_held(l, start + timedelta(days=d), data, releases) for d in range(horizon + 1))]
         relevant_inbound = [r for r in data.get('inbound', []) if r['component'] == component and r['qty'] > 0
                             and r.get('location', 'LOC-WARE-001') in locations]
         reason = 'humidity-hold' if held else ('late-inbound' if relevant_inbound else 'component-shortage')
@@ -300,10 +305,12 @@ def plan(data, as_of, horizon=7, with_options=True):
         blocker = dict(issueUid=f'BR-BLK-{component}-{start:%Y%m%d}', status='open', type='shortage', reason=reason,
             title=f"{names.get(component, component)} short for {len(affected)} basket types", componentId=component,
             affectedBaskets=affected, affectedOrders=len({r['orderId'] for r in rows}), locationIds=sorted(locations),
+            componentLocations={component: sorted(locations)}, _affectedLineIds=sorted(r['uid'] for r in rows),
+            _affectedLines=[dict(lineId=r['uid'], orderId=r['orderId'], value=r['missing'] * r['unitValue']) for r in rows],
             valueAtRisk=money(sum(r['missing'] * r['unitValue'] for r in rows)), options=[],
             rootCause=f"Insufficient eligible {component} at {', '.join(sorted(locations))} after shared FEFO allocation through {end}.",
             impact=f"{sum(r['missing'] for r in rows):,.0f} unfilled baskets use this component; overlaps other blockers.",
-            affectedOrderList=[dict(orderId=r['orderId'], customer=r.get('customer', ''), basket=r['basket'],
+            affectedOrderList=[dict(lineId=r['uid'], orderId=r['orderId'], customer=r.get('customer', ''), basket=r['basket'],
                 qty=r['missing'], requestedShipDate=r['due'], value=money(r['missing'] * r['unitValue']))
                 for r in sorted(rows, key=lambda r: (-r['missing']*r['unitValue'], r['uid']))[:50]])
         for b in affected:
@@ -406,6 +413,9 @@ def public_plan(result):
     result['decisions'] = decisions[:10]
     result['blockers'] = result['decisions']
     for blocker in result['decisions']:
+        for key in list(blocker):
+            if key.startswith('_'):
+                blocker.pop(key)
         for key in ('rootCause', 'impact', 'affectedOrderList'):
             blocker.pop(key, None)
         for option in blocker['options']:

@@ -45,14 +45,15 @@ def parameters(as_of, horizon):
 
 
 def clean_blocker(b):
-    b = deepcopy(b)
+    b = deepcopy({key: value for key, value in b.items() if not key.startswith('_')})
     for o in b['options']:
         o.pop('_action', None)
     return display(b)
 
 
 def graph(data, result, component, uid):
-    b = next((b for b in result['blockers'] if (uid and b['issueUid'] == uid) or (component and b['componentId'] == component)), None)
+    b = next((b for b in result['blockers'] if (b['issueUid'] == uid if uid else
+              component in b.get('relatedComponentIds', [b['componentId']]))), None)
     if not b:
         raise APIError(404, 'not-found', 'No current blocker for this component or issue')
     if b['type'] in ('waste', 'buying'):
@@ -60,28 +61,45 @@ def graph(data, result, component, uid):
         nodes = [dict(id=key, type='shipment' if b['type'] == 'buying' else 'component', label=b['title'], value=b['valueAtRisk']),
                  dict(id='value', type='value', label='Cost exposure', value=b['valueAtRisk'])]
         return dict(nodes=nodes, edges=[dict(**{'from':key}, to='value', label=b['type'])], valueAtRisk=b['valueAtRisk'])
-    component = b['componentId']
-    locations = set(b.get('locationIds', ['LOC-WARE-001']))
-    nodes = {component: dict(id=component, type='component', label=data['names'].get(component, component), value=b['valueAtRisk'])}
+    components = b.get('relatedComponentIds', [b['componentId']])
+    locations = b.get('componentLocations', {
+        c: b.get('locationIds', ['LOC-WARE-001']) for c in components})
+    nodes = {c: dict(id=c, type='component', label=data['names'].get(c, c), value=0)
+             for c in components}
     edges = []
+    receipt_edges = set()
     for r in data['inbound']:
-        if r['component'] == component and r.get('location', 'LOC-WARE-001') in locations:
+        component = r['component']
+        if (component in locations and r.get('location', 'LOC-WARE-001') in locations[component]
+                and r['qty'] > 0):
             key = 'shipment:' + r['shipmentId']
-            if key not in nodes:
-                nodes[key] = dict(id=key, type='shipment', label=r['shipmentId'], value=r['qty'])
+            node = nodes.setdefault(key, dict(id=key, type='shipment', label=r['shipmentId'], value=0))
+            node['value'] += r['qty']
+            if (key, component) not in receipt_edges:
                 edges.append(dict(**{'from':key}, to=component, label='inbound'))
+                receipt_edges.add((key, component))
     for basket in b['affectedBaskets']:
         nodes[basket] = dict(id=basket, type='basket', label=data['names'].get(basket, basket), value=0)
-        edges.append(dict(**{'from':component}, to=basket, label='required'))
     # Group all affected lines by order before taking the top 20.
     grouped = {}
+    required_edges = set()
+    affected_lines = set(b['_affectedLineIds'])
     for r in result['_allocation']['orders']:
         missing = r['qty'] - result['_allocation']['packed'][r['uid']]
-        if (missing <= 0 or r['basket'] not in b['affectedBaskets']
-                or r.get('location', 'LOC-WARE-001') not in locations):
+        if missing <= 0 or r['uid'] not in affected_lines:
             continue
         entry = grouped.setdefault(r['orderId'], dict(value=0, baskets=set()))
         entry['value'] += missing * r['unitValue']; entry['baskets'].add(r['basket'])
+        nodes[r['basket']]['value'] += missing * r['unitValue']
+        for component, _ in result['_allocation']['recipes'].get(r['basket'], []):
+            if component in locations and r.get('location', 'LOC-WARE-001') in locations[component]:
+                nodes[component]['value'] += missing * r['unitValue']
+                required_edges.add((component, r['basket']))
+    edges.extend(dict(**{'from': component}, to=basket, label='required')
+                 for component, basket in sorted(required_edges))
+    for node in nodes.values():
+        if node['type'] in ('component', 'basket'):
+            node['value'] = round(node['value'], 2)
     rows = sorted(grouped.items(), key=lambda kv:(-kv[1]['value'], kv[0]))
     for oid, r in rows[:20]:
         key = 'order:' + oid
@@ -260,13 +278,18 @@ def with_humidity(data, result):
         b['rootCause'] = 'Native daily humidity alert affects dock and ambient lots. Outdoor weather is an inspection proxy.'
         b['relatedComponentIds'] = components
         b['locationIds'] = sorted({location for _, location in affected_locations})
+        b['componentLocations'] = {c: sorted(location for component, location in affected_locations
+                                              if component == c) for c in components}
+        blocked_lines = {line for blocker in blockers for line in blocker['_affectedLineIds']}
         affected = []
         for row in result['_allocation']['orders']:
             missing = row['qty'] - result['_allocation']['packed'][row['uid']]
-            if missing > 0 and any((c, row.get('location', 'LOC-WARE-001')) in affected_locations
+            if missing > 0 and row['uid'] in blocked_lines and any((c, row.get('location', 'LOC-WARE-001')) in affected_locations
                                    for c, _ in result['_allocation']['recipes'][row['basket']]):
-                affected.append(dict(orderId=row['orderId'], customer=row.get('customer', ''), basket=row['basket'],
+                affected.append(dict(lineId=row['uid'], orderId=row['orderId'], customer=row.get('customer', ''), basket=row['basket'],
                     qty=missing, requestedShipDate=row['due'], value=round(missing*row['unitValue'], 2)))
+        b['_affectedLineIds'] = sorted(r['lineId'] for r in affected)
+        b['_affectedLines'] = [{k: r[k] for k in ('lineId', 'orderId', 'value')} for r in affected]
         b['affectedBaskets'] = sorted({r['basket'] for r in affected})
         b['affectedOrders'] = len({r['orderId'] for r in affected})
         b['valueAtRisk'] = round(sum(r['value'] for r in affected), 2)

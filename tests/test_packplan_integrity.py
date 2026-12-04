@@ -5,7 +5,8 @@ from datetime import date
 import pytest
 
 from test_packplan import fixture
-from basketready.packplan import allocate, apply_action, plan, recipes
+from basketready.packplan import allocate, apply_action, plan, public_plan, recipes
+from basketready.packpresentation import decision_page
 from basketready.packprojection import buying_decisions, projection, rank_decisions
 from basketready.packservice import graph, with_humidity
 
@@ -240,3 +241,106 @@ def test_shared_expedite_decision_keeps_the_union_of_affected_locations():
     rows = rank_decisions(data, result['blockers'], '2026-12-11')
     assert len(rows) == 1
     assert rows[0]['locationIds'] == ['LOC-WARE-001', 'REMOTE']
+    assert rows[0]['componentLocations'] == {'C': ['LOC-WARE-001'], 'X': ['REMOTE']}
+    assert rows[0]['_affectedLineIds'] == ['O-1', 'R-1']
+    assert rows[0]['affectedOrders'] == 2
+    assert rows[0]['valueAtRisk'] == 800
+
+
+def test_shared_expedite_preserves_exact_exposure_beyond_detail_limit():
+    data = fixture()
+    data['lots'] = []
+    data['orders'] = [dict(data['orders'][0], uid=f'L-{i:02}',
+                           orderId='SAME' if i < 2 else f'O-{i:02}',
+                           qty=1, unitValue=1000, orderValue=1000)
+                      for i in range(52)]
+    data['bom'].append(dict(basket='P', component='X', qty=1))
+    data['inbound'] = [dict(uid=component, po='PO', component=component,
+                            qty=104, eta='2026-12-30') for component in ('C', 'X')]
+    result = plan(data, '2026-12-11')
+    rows = rank_decisions(data, result['blockers'], '2026-12-11')
+    assert len(rows) == 1
+    blocker = rows[0]
+    assert blocker['valueAtRisk'] == 52000
+    assert blocker['affectedOrders'] == 51
+    assert blocker['_affectedLineIds'] == [f'L-{i:02}' for i in range(52)]
+    assert len(blocker['affectedOrderList']) == 50
+    assert [r['lineId'] for r in blocker['affectedOrderList'][:2]] == ['L-00', 'L-01']
+    result.update(decisions=rows, blockers=rows, decisionCounts={'total': 1})
+    for response in (public_plan(result), decision_page(result)):
+        assert '_affectedLines' not in response['decisions'][0]
+        assert '_affectedLineIds' not in response['decisions'][0]
+    assert len(blocker['_affectedLines']) == 52
+
+
+def test_previous_planning_cache_is_recomputed_after_exposure_contract_change(monkeypatch):
+    import json
+    from basketready import packservice
+
+    data = fixture()
+    cached = plan(data, '2026-12-11')
+    # Frozen version-6 fingerprint for this fixture before the exposure fix.
+    cached.update(planVersion='3fbeca319456fb2d8904e439', oldExposure=True)
+    saved = []
+    monkeypatch.setattr(packservice, 'query', lambda *args: [(json.dumps(cached),)])
+    monkeypatch.setattr(packservice, 'save', lambda *args, **kwargs: saved.append((args, kwargs)))
+    result = packservice.evaluated(data, '2026-12-11', 7)
+    assert 'oldExposure' not in result
+    assert result['planVersion'] != cached['planVersion']
+    assert len(saved) == 1
+    assert saved[0][0] == ('BasketReady.Data.Scenario', 'plan-2026-12-11-7')
+
+
+def test_filtered_inventory_limits_every_auxiliary_query_to_the_product(monkeypatch):
+    import sqlite3
+    from basketready import packdata
+
+    connection = sqlite3.connect(':memory:')
+    connection.executescript('''
+        ATTACH DATABASE ':memory:' AS SC_Data;
+        CREATE TABLE SC_Data.ProductInventory (
+            uid TEXT, productId TEXT, quantity REAL, quantityReserved REAL,
+            expirationDate TEXT, lotNumber TEXT, siteLocationId TEXT);
+        CREATE TABLE SC_Data.PackLotZone (lotUid TEXT, zone TEXT);
+        CREATE TABLE SC_Data.PackComponent (productId TEXT, humiditySensitive INTEGER);
+        CREATE TABLE SC_Data.HumidityDay (
+            uid TEXT, locationId TEXT, day TEXT, maxHumidityPct REAL, threshold REAL);
+        CREATE TABLE SC_Data.Issue (impactedObjectId TEXT, uid TEXT, triggerObjectId TEXT);
+        CREATE TABLE SC_Data.PackDisposition (lotUid TEXT, quantity REAL);
+        INSERT INTO SC_Data.ProductInventory VALUES
+            ('L1', 'C', 10, 2, '2027-02-01', 'B1', 'WARE'),
+            ('L2', 'C', 12, 0, '2027-02-01', 'B2', 'WARE'),
+            ('LX', 'X', 20, 0, '2027-02-01', 'BX', 'REMOTE');
+        INSERT INTO SC_Data.PackLotZone VALUES ('L2', 'dry room'), ('LX', 'dock');
+        INSERT INTO SC_Data.PackComponent VALUES ('C', 1), ('X', 0);
+        INSERT INTO SC_Data.HumidityDay VALUES
+            ('H1', 'WARE', '2026-12-11', 80, 70), ('H2', 'REMOTE', '2026-12-12', 80, 70);
+        INSERT INTO SC_Data.Issue VALUES
+            ('H1', 'I1', 'BR_HumidityHigh'), ('H2', 'I2', 'BR_HumidityHigh');
+        INSERT INTO SC_Data.PackDisposition VALUES ('L1', 1), ('L1', 2), ('LX', 5);
+    ''')
+    calls = []
+
+    def query(sql, *args):
+        rows = list(connection.execute(sql, args))
+        calls.append((sql, args, rows))
+        return rows
+
+    monkeypatch.setattr(packdata, 'query', query)
+    try:
+        lots = packdata.inventory('C')
+        assert len(calls) == 6
+        assert all(args == ('C',) for _, args, _ in calls)
+        assert [len(rows) for _, _, rows in calls] == [2, 1, 1, 1, 1, 1]
+        assert [lot['uid'] for lot in lots] == ['L1', 'L2']
+        assert lots[0]['quantity'] == 7
+        assert lots[0]['holds'] == [{'from': '2026-12-11', 'issueUid': 'I1'}]
+        assert lots[1]['holds'] == []
+        calls.clear()
+        assert lots == [lot for lot in packdata.inventory() if lot['component'] == 'C']
+        calls.clear()
+        assert packdata.inventory("unknown' OR 1=1 --") == []
+        assert len(calls) == 1
+        assert calls[0][1] == ("unknown' OR 1=1 --",)
+    finally:
+        connection.close()

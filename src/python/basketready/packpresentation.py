@@ -29,6 +29,9 @@ def decision_page(result, kind='', offset=0, limit=10):
     rows = [b for b in result['decisions'] if not kind or b['type'] == kind]
     items = deepcopy(rows[offset:offset+limit])
     for b in items:
+        for key in list(b):
+            if key.startswith('_'):
+                b.pop(key)
         for o in b['options']:
             o.pop('_action', None)
     return display(dict(snapshotDate=result['snapshotDate'], planDate=result['planDate'],
