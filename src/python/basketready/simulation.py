@@ -11,9 +11,16 @@ def simulate(baseline, start, end, policy):
     if policy not in ('none','recommended') or start > end or (end-start).days > 90:
         raise ValueError('policy must be none or recommended and range must be ordered, at most 91 days')
     data = deepcopy(baseline)
-    data['orders'] = [r for r in data['orders'] if r.get('due') and day(r['due']) <= end and r['qty'] > 0]
+    # Keep every open line for order completion, including lines after this window.
+    order_lines = defaultdict(list)
+    for row in data['orders']:
+        if row.get('source') != 'forecast' and row.get('due') and row['qty'] > 0:
+            order_lines[row['orderId']].append(row)
+    order_lines = {uid: rows for uid, rows in order_lines.items()
+                   if any(day(row['due']) <= end for row in rows)}
     from .packdemand import expand
     from .packprojection import projection, waste_decisions, buying_decisions
+    # Expand before truncating: later sales still consume their forecast bucket.
     data['orders'] = expand(data, start, end)
     data['forecastExpanded'] = True
     data['forecast'] = []
@@ -23,11 +30,6 @@ def simulate(baseline, start, end, policy):
                     recoveryValue=0, dispositionCostValue=0)
     # Baseline is captured before the first decision. Replay consumes supply itself.
     data['allocations'] = []
-    original = deepcopy(data['orders'])
-    order_lines = defaultdict(list)
-    for row in original:
-        if row.get('source') != 'forecast':
-            order_lines[row['orderId']].append(row)
     done = set()
     days, decisions = [], []
     for offset in range((end-start).days+1):
@@ -118,7 +120,7 @@ def simulate(baseline, start, end, policy):
         for oid, lines in order_lines.items():
             if oid in done:
                 continue
-            complete = all(by_line[l['uid']]['qty'] <= 0 for l in lines)
+            complete = all(by_line.get(l['uid'], l)['qty'] <= 0 for l in lines)
             terminal = stamp == end
             if not complete and not terminal:
                 continue

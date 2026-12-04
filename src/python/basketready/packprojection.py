@@ -266,6 +266,7 @@ def rank_decisions(data, decisions, start):
                 first = groups[key]
                 first['relatedComponentIds'].append(b['componentId'])
                 first['affectedBaskets'] = sorted(set(first['affectedBaskets'] + b['affectedBaskets']))
+                first['locationIds'] = sorted(set(first.get('locationIds', []) + b.get('locationIds', [])))
                 # All expedite scenarios already evaluate the whole shared plan.
                 # Preserve distinct alternatives as choices, without duplicating the PO action.
                 import json

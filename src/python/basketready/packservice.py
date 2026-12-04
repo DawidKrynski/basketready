@@ -61,10 +61,11 @@ def graph(data, result, component, uid):
                  dict(id='value', type='value', label='Cost exposure', value=b['valueAtRisk'])]
         return dict(nodes=nodes, edges=[dict(**{'from':key}, to='value', label=b['type'])], valueAtRisk=b['valueAtRisk'])
     component = b['componentId']
+    locations = set(b.get('locationIds', ['LOC-WARE-001']))
     nodes = {component: dict(id=component, type='component', label=data['names'].get(component, component), value=b['valueAtRisk'])}
     edges = []
     for r in data['inbound']:
-        if r['component'] == component:
+        if r['component'] == component and r.get('location', 'LOC-WARE-001') in locations:
             key = 'shipment:' + r['shipmentId']
             if key not in nodes:
                 nodes[key] = dict(id=key, type='shipment', label=r['shipmentId'], value=r['qty'])
@@ -76,7 +77,8 @@ def graph(data, result, component, uid):
     grouped = {}
     for r in result['_allocation']['orders']:
         missing = r['qty'] - result['_allocation']['packed'][r['uid']]
-        if missing <= 0 or r['basket'] not in b['affectedBaskets']:
+        if (missing <= 0 or r['basket'] not in b['affectedBaskets']
+                or r.get('location', 'LOC-WARE-001') not in locations):
             continue
         entry = grouped.setdefault(r['orderId'], dict(value=0, baskets=set()))
         entry['value'] += missing * r['unitValue']; entry['baskets'].add(r['basket'])
@@ -228,29 +230,41 @@ def with_humidity(data, result):
     from .packplan import options
     from .logic import day
     from datetime import timedelta
+    start = day(result['asOf'])
+    end = start + timedelta(days=result['horizonDays'])
+    released = {p['lotUid'] for p in data['policies'] if p['kind'] == 'release'}
+    def active(hold):
+        return day(hold['from']) <= end and (not hold.get('to') or day(hold['to']) >= start)
     reused = {}
     for blocker in list(result['blockers']):
         for lot in data['lots']:
-            if lot['component'] != blocker['componentId']:
+            if (lot['component'] != blocker['componentId'] or lot['uid'] in released
+                    or lot['quantity'] <= lot.get('reserved', 0)
+                    or lot.get('location', 'LOC-WARE-001') not in blocker['locationIds']):
                 continue
             for h in lot.get('holds', []):
-                if not h.get('issueUid') or day(h['from']) > day(result['asOf']) + timedelta(days=result['horizonDays']):
+                if not h.get('issueUid') or not active(h):
                     continue
                 reused.setdefault(h['issueUid'], []).append(blocker)
-    released = {p['lotUid'] for p in data['policies'] if p['kind'] == 'release'}
     for uid, blockers in reused.items():
         components = sorted({b['componentId'] for b in blockers})
-        held = [l for l in data['lots'] if l['component'] in components and l['uid'] not in released and any(h.get('issueUid') == uid for h in l.get('holds', []))]
+        affected_locations = {(b['componentId'], location) for b in blockers for location in b['locationIds']}
+        held = [l for l in data['lots'] if (l['component'], l.get('location', 'LOC-WARE-001')) in affected_locations
+                and l['uid'] not in released and l['quantity'] > l.get('reserved', 0)
+                and any(h.get('issueUid') == uid and active(h) for h in l.get('holds', []))]
         if not held:
             continue
+        affected_locations = {(lot['component'], lot.get('location', 'LOC-WARE-001')) for lot in held}
         b = deepcopy(blockers[0]); b['issueUid'] = uid; b['type'] = 'humidity'
         b['title'] = 'Inspect moisture-sensitive lots in exposed zones'
         b['rootCause'] = 'Native daily humidity alert affects dock and ambient lots. Outdoor weather is an inspection proxy.'
         b['relatedComponentIds'] = components
+        b['locationIds'] = sorted({location for _, location in affected_locations})
         affected = []
         for row in result['_allocation']['orders']:
             missing = row['qty'] - result['_allocation']['packed'][row['uid']]
-            if missing > 0 and any(c in components for c, _ in result['_allocation']['recipes'][row['basket']]):
+            if missing > 0 and any((c, row.get('location', 'LOC-WARE-001')) in affected_locations
+                                   for c, _ in result['_allocation']['recipes'][row['basket']]):
                 affected.append(dict(orderId=row['orderId'], customer=row.get('customer', ''), basket=row['basket'],
                     qty=missing, requestedShipDate=row['due'], value=round(missing*row['unitValue'], 2)))
         b['affectedBaskets'] = sorted({r['basket'] for r in affected})
@@ -259,8 +273,8 @@ def with_humidity(data, result):
         b['affectedOrderList'] = sorted(affected, key=lambda r:(-r['value'], r['orderId'], r['basket']))[:50]
         b['impact'] = f"{sum(r['qty'] for r in affected):,.0f} unfilled baskets exposed to this humidity event; overlaps component blockers."
         # The full shared plan is evaluated for each action; overlapping risks are not additive.
-        b['options'] = options(dict(data, bom=[r for r in data['bom'] if not r.get('alternate')]), b,
-                               day(result['asOf']), result['horizonDays'], result['totals'], held, [])
+        b['options'] = options(data, b, start, result['horizonDays'], result['totals'], held, [],
+                               allow_substitutions=False)
         b['options'] = [o for o in b['options'] if o['_action']['kind'] in ('release','resequence')][:2]
         for i,o in enumerate(b['options']):
             o['option'] = chr(65+i)

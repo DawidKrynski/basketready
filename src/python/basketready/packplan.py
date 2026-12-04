@@ -20,7 +20,7 @@ def version(data, as_of, horizon):
     # Lists originate from SQL but their physical row order is not an input.
     canonical = {key: sorted(value, key=lambda r: json.dumps(r, sort_keys=True, default=str))
                  if isinstance(value, list) else value for key, value in data.items()}
-    return sha256(json.dumps([5, canonical, str(as_of), horizon], sort_keys=True,
+    return sha256(json.dumps([6, canonical, str(as_of), horizon], sort_keys=True,
                              separators=(',', ':'), default=str).encode()).hexdigest()[:24]
 
 
@@ -34,14 +34,25 @@ def demand(data, end):
 
 
 def recipes(data):
-    result = defaultdict(list)
+    primary = defaultdict(lambda: defaultdict(float))
+    alternates = defaultdict(float)
     for row in data['bom']:
-        if not row.get('alternate'):
-            result[row['basket']].append((row['component'], row['qty']))
+        if row.get('alternate'):
+            alternates[row['basket'], row.get('substituteFor'), row['component']] += row['qty']
+        else:
+            primary[row['basket']][row['component']] += row['qty']
     replacements = {(p['basket'], p['component']): p['replacement']
                     for p in data.get('policies', []) if p['kind'] == 'substitute'}
-    return {basket: [(replacements.get((basket, c), c), q) for c, q in rows]
-            for basket, rows in result.items()}
+    result = {}
+    for basket, components in primary.items():
+        required = defaultdict(float)
+        for component, quantity in components.items():
+            replacement = replacements.get((basket, component), component)
+            # Native alternates describe units per basket, not a one-for-one swap.
+            quantity = alternates.get((basket, component, replacement), quantity)
+            required[replacement] += quantity
+        result[basket] = sorted(required.items())
+    return result
 
 
 def is_held(lot, stamp, data):
@@ -112,7 +123,7 @@ def allocate(data, as_of, horizon):
     packed = {r['uid']: min(r['qty'], committed[r['uid']]) for r in orders}
     now = dict(packed)
     picks, events = [], []
-    remaining_pools = {}
+    remaining_pools, remaining_by_location = {}, {}
     for offset in range(horizon + 1):
         stamp = start + timedelta(days=offset)
         pools = {component: [lot for lot in items if stock[lot['uid']] > 0
@@ -160,8 +171,14 @@ def allocate(data, as_of, horizon):
         if offset == 0:
             now = dict(packed)
         remaining_pools = available
+        if offset == horizon:
+            for component, items in pools.items():
+                locations = defaultdict(float)
+                for lot in items:
+                    locations[lot.get('location', 'LOC-WARE-001')] += stock[lot['uid']]
+                remaining_by_location[component] = dict(locations)
     return dict(orders=orders, now=now, packed=packed, picks=picks, events=events, stock=stock, lots=lots,
-                remaining=remaining_pools, recipes=by_recipe)
+                remaining=remaining_pools, remainingByLocation=remaining_by_location, recipes=by_recipe)
 
 
 def apply_action(data, action, as_of):
@@ -226,8 +243,11 @@ def plan(data, as_of, horizon=7, with_options=True):
     a = allocate(data, start, horizon)
     t = totals(a)
     names = data.get('names', {})
-    baskets, blocked = {}, defaultdict(list)
+    baskets, blocked_by_location = {}, defaultdict(list)
+    basket_locations = defaultdict(set)
     for row in a['orders']:
+        location = row.get('location', 'LOC-WARE-001')
+        basket_locations[row['basket']].add(location)
         basket = baskets.setdefault(row['basket'], dict(productId=row['basket'], name=names.get(row['basket'], row['basket']),
             basketsDue=0, packableNow=0, packableInHorizon=0, shortfall=0, valueAtRisk=0, bottleneck=None, components=[]))
         basket['basketsDue'] += row['qty']
@@ -241,17 +261,20 @@ def plan(data, as_of, horizon=7, with_options=True):
             for c, q in a['recipes'].get(row['basket'], []):
                 required[c] += q
             for c, q in required.items():
-                blocked[c].append(dict(row, missing=missing, componentNeed=missing*q))
-    blocked = {c: rows for c, rows in blocked.items()
-               if sum(r['componentNeed'] for r in rows) > a['remaining'].get(c, 0) + 1e-9}
+                blocked_by_location[c, location].append(dict(row, missing=missing, componentNeed=missing*q))
+    blocked = defaultdict(list)
+    for (component, location), rows in blocked_by_location.items():
+        if sum(r['componentNeed'] for r in rows) > a['remainingByLocation'].get(component, {}).get(location, 0) + 1e-9:
+            blocked[component].extend(rows)
     inbound = inbound_lots(data, start)
     for b in baskets.values():
         b['valueAtRisk'] = money(b['valueAtRisk'])
+        locations = basket_locations[b['productId']]
         for c, q in a['recipes'].get(b['productId'], []):
             excluded = defaultdict(float)
             eligible = 0
             for lot in data['lots']:
-                if lot['component'] != c:
+                if lot['component'] != c or lot.get('location', 'LOC-WARE-001') not in locations:
                     continue
                 qty = max(0, lot['quantity'] - lot.get('reserved', 0))
                 reason = exclusion(lot, start, data)
@@ -259,22 +282,26 @@ def plan(data, as_of, horizon=7, with_options=True):
                     excluded[reason] += qty
                 else:
                     eligible += qty
-            b['components'].append(dict(componentId=c, qtyPerBasket=q, eligibleNow=eligible,
-                inboundInHorizon=sum(l['quantity'] for l in inbound if l['component'] == c and day(l['arrival']) <= end),
+            b['components'].append(dict(componentId=c, qtyPerBasket=q, eligibleNow=eligible, locationIds=sorted(locations),
+                inboundInHorizon=sum(l['quantity'] for l in inbound if l['component'] == c
+                                     and l.get('location', 'LOC-WARE-001') in locations and day(l['arrival']) <= end),
                 excluded=[dict(reason=k, qty=v) for k, v in sorted(excluded.items())]))
     data['_optionCache'] = {}
     blockers = []
     for component, rows in sorted(blocked.items()):
+        locations = {r.get('location', 'LOC-WARE-001') for r in rows}
         held = [l for l in data['lots'] if l['component'] == component and l['quantity'] > l.get('reserved', 0)
+                and l.get('location', 'LOC-WARE-001') in locations
                 and any(is_held(l, start + timedelta(days=d), data) for d in range(horizon + 1))]
-        relevant_inbound = [r for r in data.get('inbound', []) if r['component'] == component and r['qty'] > 0]
+        relevant_inbound = [r for r in data.get('inbound', []) if r['component'] == component and r['qty'] > 0
+                            and r.get('location', 'LOC-WARE-001') in locations]
         reason = 'humidity-hold' if held else ('late-inbound' if relevant_inbound else 'component-shortage')
         affected = sorted({r['basket'] for r in rows})
         blocker = dict(issueUid=f'BR-BLK-{component}-{start:%Y%m%d}', status='open', type='shortage', reason=reason,
             title=f"{names.get(component, component)} short for {len(affected)} basket types", componentId=component,
-            affectedBaskets=affected, affectedOrders=len({r['orderId'] for r in rows}),
+            affectedBaskets=affected, affectedOrders=len({r['orderId'] for r in rows}), locationIds=sorted(locations),
             valueAtRisk=money(sum(r['missing'] * r['unitValue'] for r in rows)), options=[],
-            rootCause=f"Insufficient eligible {component} after shared FEFO allocation through {end}.",
+            rootCause=f"Insufficient eligible {component} at {', '.join(sorted(locations))} after shared FEFO allocation through {end}.",
             impact=f"{sum(r['missing'] for r in rows):,.0f} unfilled baskets use this component; overlaps other blockers.",
             affectedOrderList=[dict(orderId=r['orderId'], customer=r.get('customer', ''), basket=r['basket'],
                 qty=r['missing'], requestedShipDate=r['due'], value=money(r['missing'] * r['unitValue']))
@@ -293,7 +320,7 @@ def plan(data, as_of, horizon=7, with_options=True):
     return result
 
 
-def options(data, blocker, start, horizon, baseline, held, inbound):
+def options(data, blocker, start, horizon, baseline, held, inbound, allow_substitutions=True):
     cfg, component = settings(data), blocker['componentId']
     candidates = []
     already = {p['po'] for p in data.get('policies', []) if p['kind'] == 'expedite'}
@@ -302,16 +329,16 @@ def options(data, blocker, start, horizon, baseline, held, inbound):
         candidates.append((dict(kind='expedite', po=po), 'Expedite PO ' + po[:8],
             'Request next-day receipt of remaining PO units; supplier confirmation required.',
             cfg['expediteFixed'] + units * cfg['expeditePerUnit']))
-    alternatives = defaultdict(list)
+    alternatives = defaultdict(lambda: defaultdict(float))
     for r in data['bom']:
-        if r.get('alternate') and r.get('substituteFor') == component and r['basket'] in blocker['affectedBaskets']:
-            alternatives[r['component']].append(r['basket'])
-    for replacement, baskets in alternatives.items():
-        units = sum(r['qty'] * q for r in demand(data, start + timedelta(days=horizon))
-                    if r['basket'] in baskets for c, q in recipes(data)[r['basket']] if c == component)
-        candidates.append((dict(kind='substitute', component=component, replacement=replacement, baskets=sorted(set(baskets))),
+        if allow_substitutions and r.get('alternate') and r.get('substituteFor') == component and r['basket'] in blocker['affectedBaskets']:
+            alternatives[r['component']][r['basket']] += r['qty']
+    for replacement, quantities in alternatives.items():
+        units = sum(r['qty'] * quantities[r['basket']] for r in demand(data, start + timedelta(days=horizon))
+                    if r['basket'] in quantities)
+        candidates.append((dict(kind='substitute', component=component, replacement=replacement, baskets=sorted(quantities)),
             'Substitute with ' + data.get('names', {}).get(replacement, replacement),
-            'Approve the native BOM alternate for these assortments; inspect labels and customer acceptance.',
+            'Approve the native BOM alternate at its own units per basket; inspect labels and customer acceptance.',
             units * cfg['substitutionPerUnit']))
     if held:
         candidates.append((dict(kind='release', lots=[l['uid'] for l in held]), 'Inspect and release humidity holds',

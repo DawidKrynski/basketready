@@ -1,8 +1,11 @@
 # BasketReady
 
-Warehouse analytics, next-expiring lot selection and humidity workflows on native InterSystems SCO.\
-For Sam at CrunchCo, deciding which stock to pack and which warehouse risks need attention.\
-Run `git clone`, `cd basketready`, then `docker compose up -d`; no API key is needed.
+**TL;DR:** BasketReady turns CrunchCo's orders, stock, supplier receipts and weather
+into a Monday packing plan on native InterSystems SCO. It explains shortages,
+compares actions, prepares FEFO picks and separates expiry loss, unnecessary
+purchasing and late-order sales exposure. Run the Docker steps below, then open
+[Monday Pack Plan](http://127.0.0.1:52773/basketready/index.html). No API key or
+frontend build is needed for the checked-in demo.
 
 ## Run with Docker (path A)
 
@@ -20,10 +23,12 @@ on first use. Then wait for application readiness:
 bash scripts/wait-ready.sh
 ```
 
-Open [BasketReady Warehouse](http://127.0.0.1:52773/csp/basketready/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=BasketReady/Warehouse.dashboard).
+Open [Monday Pack Plan](http://127.0.0.1:52773/basketready/index.html).
 The local demo login is `SuperUser` / `SYS`. Ports bind to loopback by default.
 Setup loads CrunchCo, weather replay, six Business KPIs, six pivots, two humidity
-issues and a native BI dashboard. No separate import or build step is needed.
+issues, the packing screen and a native BI dashboard. No separate import or build step is needed.
+The plan date is Monday, December 14, with source data as of Friday, December 11.
+The screen labels both dates; neither comes from the workstation clock.
 
 Measured clean start on 2026-11-29: **71 seconds** from invoking `up -d` to
 ready (69 seconds after `up -d` returned), with both images already pulled.
@@ -38,28 +43,32 @@ The default timeout is 300 seconds; use `BR_READY_TIMEOUT=600` on slower hosts.
 The repository mount is read-only. The database lives in the SCO container;
 recreating that container resets the demo, including decisions. CSV and extension
 fixtures stay in the repository. A normal stop/start retains the container data.
-Setup is repeatable but reloads fixture values; use a dedicated demo instance.
+Repeated setup preserves operational decisions, reservations and the baseline.
+Only `BasketReady.Setup.ResetDemo()` explicitly restores fixtures; use a dedicated demo instance.
 
 ## The 60-second judge path
 
 After readiness, sign in and follow these links in order:
 
-1. Open the **BasketReady Warehouse** dashboard above. Read **Supplier delivery lines on time (%)**
-   and **Booked revenue by product**: these are executable IRIS BI pivots (tasks 1 and 4).
-2. Open [next lot for PART004](http://127.0.0.1:52773/api/basketready/v1/lots/next?item=PART004).
-   It returns the earliest available eligible lot. Open
-   [all lots](http://127.0.0.1:52773/api/basketready/v1/lots?item=PART004) to see
-   why earlier lots were excluded (task 2).
-3. Open [humidity issues](http://127.0.0.1:52773/api/SC/scdata/v1/issues?triggerObjectId=BR_HumidityHigh).
-   Two replay alerts represent December 14 and 15, with a 92% peak. Their native
-   analysis offers dry-zone handling or monitoring (task 3).
-4. Return to the dashboard: expiring stock, late orders, revenue and current
-   humidity share the same data and business clock (task 4).
+1. Open **Monday Pack Plan** above. Read the business dates, packable baskets
+   and separate money exposures. Stock loss at cost, purchase cash and late sales
+   are different measures; do not add them together.
+2. Open a row under **Decisions to review**. Read its cause, affected orders,
+   cost and recovered value. **Decide** commits a real SCO workflow action to
+   the local demo. The plan refreshes after completion.
+3. Use **Pick list** for physical lot allocations and **Lot lookup** for PART004.
+   The lookup explains expiry, reservations, recorded dispositions and humidity
+   holds. An empty result is a valid outcome, not a missing feature.
+4. Open [BasketReady Warehouse](http://127.0.0.1:52773/csp/basketready/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=BasketReady/Warehouse.dashboard)
+   for **Supplier delivery lines on time (%)**, **Booked revenue by product**
+   and the humidity pivots. These are native executable IRIS BI views.
 
-[Five-minute walkthrough](docs/judges-script.md) includes expected numbers and
-workflow execution. This checkout has the native BI screen and REST API.
-Pack-plan, blocker and pick-list screens are being integrated separately;
-examples in [the API contract](docs/api-contract.md) are not measured results.
+[Five-minute walkthrough](docs/judges-script.md) covers the decision, pick-list,
+comparison and native BI screens. [Engine rules](docs/engine.md) explain the
+assumptions and [the API contract](docs/api-contract.md) describes the responses.
+Contract examples and synthetic UI fixtures are not measured business outcomes.
+The [contest audit](KONKURS_AUDIT.md) records the current engineering changes,
+regression evidence and runtime verification limits.
 
 | Contest task | Feature | Where in SCO | File |
 | --- | --- | --- | --- |
@@ -68,9 +77,11 @@ examples in [the API contract](docs/api-contract.md) are not measured results.
 | 3. Humidity alerts | Weather ingest, daily threshold, two choices | Interoperability Service/Process/DTL, BR_HumidityHigh, Issue Management BPL/workflow | [Weather](src/cls/BasketReady/Weather), [HumidityAnalysis.cls](src/cls/BasketReady/Process/HumidityAnalysis.cls) |
 | 4. Warehouse dashboard | Six native pivots | IRIS BI BasketReady/Warehouse dashboard | [warehouse-dashboard.xml](data/extensions/warehouse-dashboard.xml) |
 
-Screenshot placeholders: `docs/img/warehouse.png`, `docs/img/supplier.png`,
-`docs/img/fefo.png`, `docs/img/humidity-workflow.png`, `docs/img/production.png`.
-These are planned captures, not existing screenshots. [Capture checklist](docs/img/README.md).
+Existing UI captures: [plan](web/screenshots/desktop-plan.png),
+[pick list](web/screenshots/desktop-pick-list.png) and
+[outlook](web/screenshots/desktop-outlook.png). They show an earlier demo state;
+current quantities depend on the business date and completed decisions.
+[Native BI capture checklist](docs/img/README.md).
 
 ## How it fits together
 
@@ -89,6 +100,9 @@ flowchart LR
     KPI --> Issues[Humidity issues / analysis BPL]
     Issues --> Sam[Sam chooses workflow option A or B]
     SC --> REST[FEFO REST API]
+    SC --> Plan[Shared allocation and decision engine]
+    Plan --> UI[Monday plan / pick list / policy comparison]
+    UI --> Issues
 ```
 
 [Business rules](docs/business-rules.md) define the denominators, date boundaries,
@@ -139,7 +153,8 @@ publication is claimed here; the supported and tested route is local `load`.
 | `BR_INSTALL_MODE` | `docker` | `ipm` defers application bootstrap for manual package loading |
 | `BR_BASE_URL` | local published URL | Host verification target |
 
-The business date is `2026-12-11`, separate from the OS/TLS clock. In an SC
+The default plan date is `2026-12-14`, and the source snapshot is `2026-12-11`,
+separate from the OS/TLS clock. In an SC
 terminal, change it and rebuild time-dependent measures:
 
 ```objectscript
@@ -152,14 +167,17 @@ In production `SC.Core.BP.SCDefaultProduction`, select
 `live`), `Threshold` (70, inclusive), `LocationId` (`LOC-WARE-001`). The adapter
 polls every 3600 seconds. Replay contains December 7-24, including future alerts;
 the current-humidity gauge only uses observations through the business day.
-Live mode uses warehouse coordinates and verified TLS to Open-Meteo, falling
-back to replay with the reason in `^BasketReady("weatherLastFetch")`.
+Live mode uses warehouse coordinates and verified TLS to Open-Meteo. If fetching
+fails, it preserves the last live observations and marks them stale; replay is
+a separate explicit mode.
 The handling estimate is USD 0.02 per sensitive on-hand unit, configurable in
 `^BasketReady("handlingCostPerUnit")`. These are demo assumptions.
 Business KPI warning bands and the weather ingest threshold are separate settings.
 
 ```bash
 uvx pytest -q tests
+cd web && npm ci && npm run test:unit && npm run build
+cd ..
 bash scripts/lint.sh
 BR_BASE_URL=http://127.0.0.1:52773 bash tests/smoke.sh
 ```
@@ -205,8 +223,9 @@ This is an evidence checklist, not a claim that points have been awarded.
 - **Apple Silicon:** registry manifests for both pinned images list Linux amd64
   and arm64/v8 (checked 2026-11-29 with `docker manifest inspect`). Docker should
   select arm64 natively. Runtime verification here was on Linux amd64 only.
-- **Changed fixture or class:** rerun `##class(BasketReady.Setup).Run("/home/irisowner/basketready")`
-  in `SC`. This reloads fixture values; it is not a production data migration.
+- **Changed class or source:** rerun `##class(BasketReady.Setup).Run("/home/irisowner/basketready")`
+  in `SC`. This preserves existing decisions and reservations. Restoring baseline
+  fixture values requires an explicit `BasketReady.Setup.ResetDemo()` call.
 - **IPM or source mount removed:** the package copies source and data into the
   instance's manager directory. Do not uninstall it from a live demo: removing
   files does not roll back SCO data, tasks or web applications.

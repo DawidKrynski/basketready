@@ -1,7 +1,7 @@
 """Runtime acceptance against a running local SCO stack. No third-party dependencies."""
 import base64
 from collections import Counter
-from datetime import date
+from datetime import date, datetime, timedelta
 import json
 import math
 import os
@@ -73,6 +73,42 @@ def issues():
     return [call("/api/SC/scdata/v1/issues/" + row["uid"]) for row in rows]
 
 
+def reference_lots(source, item, as_of, min_days=21, location=None):
+    """Independent FEFO oracle over raw native rows, without planner imports."""
+    stamp = date.fromisoformat(as_of)
+    zones = {r['lotUid']: r['zone'] for r in source['zones']}
+    classifications = {r['productId']: bool(int(r['humiditySensitive']))
+                       for r in source['components'] if r['humiditySensitive'] not in (None, '')}
+    removed = {}
+    for row in source['dispositions']:
+        removed[row['lotUid']] = removed.get(row['lotUid'], 0) + float(row['quantity'])
+    released = {p['lotUid'] for p in source['policies'] if p['kind'] == 'release'}
+    exposed_locations = set()
+    for row in source['humidity']:
+        observed_day = (date(1840, 12, 31) + timedelta(days=row['day'])
+                        if isinstance(row['day'], int) else date.fromisoformat(str(row['day'])[:10]))
+        if observed_day <= stamp and float(row['maxHumidityPct']) >= float(row['threshold']):
+            exposed_locations.add(row['locationId'])
+    result = []
+    for row in source['lots']:
+        if row['productId'] != item or (location and row['siteLocationId'] != location):
+            continue
+        available = max(0, float(row['quantity'] or 0) - float(row['quantityReserved'] or 0)
+                        - removed.get(row['uid'], 0))
+        expires = datetime.fromisoformat(str(row['expirationDate'])) if row['expirationDate'] else None
+        days_left = (expires.date() - stamp).days if expires else None
+        held = (classifications.get(item, True) and zones.get(row['uid'], 'ambient') != 'dry room'
+                and row['siteLocationId'] in exposed_locations and row['uid'] not in released)
+        reason = ('no available quantity' if available <= 0 else
+                  'unknown expiration date' if expires is None else
+                  'expired' if days_left < 0 else
+                  f'expires within {min_days} days' if days_left <= min_days else
+                  'humidity hold' if held else None)
+        result.append(dict(uid=row['uid'], available=available, eligible=reason is None,
+                           reason=reason, expirationOrder=expires or datetime.max))
+    return sorted(result, key=lambda row: (row['expirationOrder'], row['uid']))
+
+
 # Wait for the whole setup, not merely the IRIS listener.
 deadline = time.monotonic() + 240
 while True:
@@ -124,6 +160,13 @@ average_cube = call("/api/deepsee/v3/SC/Data/MDXExecute", {"MDX": "SELECT [Measu
 assert abs(average_cube["Result"]["CellData"][0]["ValueLogical"] - average) < 0.000001
 
 # FEFO, availability, day 21 boundary, optional filters, error JSON.
+inventory_source = dict(
+    lots=sql('SELECT uid,productId,siteLocationId,quantity,quantityReserved,expirationDate FROM SC_Data.ProductInventory'),
+    zones=sql('SELECT lotUid,zone FROM SC_Data.PackLotZone'),
+    components=sql('SELECT productId,humiditySensitive FROM SC_Data.PackComponent'),
+    dispositions=sql('SELECT lotUid,quantity FROM SC_Data.PackDisposition'),
+    humidity=sql('SELECT locationId,day,maxHumidityPct,threshold FROM SC_Data.HumidityDay'),
+    policies=[json.loads(r['payload']) for r in sql('SELECT payload FROM BasketReady_Data.Policy')])
 for item in ("PART004", "PART005", "PART006"):
     listing = call("/api/basketready/v1/lots?" + urlencode({"item": item}))
     assert listing["lots"], listing
@@ -133,14 +176,18 @@ for item in ("PART004", "PART005", "PART006"):
     selected = call("/api/basketready/v1/lots/next?" + urlencode({"item": item}))
     assert selected["lot"]["uid"] == eligible[0]["uid"]
     assert selected["lot"]["daysLeft"] > 21 and selected["lot"]["available"] > 0
-    direct = sql(f"""SELECT TOP 1 uid,quantity-COALESCE(quantityReserved,0) AS available FROM SC_Data.ProductInventory
-                    WHERE productId='{item}' AND quantity-COALESCE(quantityReserved,0)>0
-                    AND CAST(expirationDate AS DATE)>TO_DATE('2027-01-04','YYYY-MM-DD')
-                    ORDER BY expirationDate,uid""")
-    assert direct[0]["uid"] == selected["lot"]["uid"], (direct, selected)
-    assert direct[0]["available"] == selected["lot"]["available"]
+    direct = reference_lots(inventory_source, item, summary['asOf'])
+    assert [r['uid'] for r in direct] == [r['uid'] for r in entries]
+    for expected, entry in zip(direct, entries):
+        assert expected['eligible'] == entry['eligible'] and expected['reason'] == entry['reason'], (expected, entry)
+        assert math.isclose(expected['available'], entry.get('expectedAvailable', entry['available']), abs_tol=1e-6), (expected, entry)
+    first = next(r for r in direct if r['eligible'])
+    assert first['uid'] == selected['lot']['uid'], (first, selected)
+    assert math.isclose(first['available'], selected['lot'].get('expectedAvailable', selected['lot']['available']), abs_tol=1e-6)
     filtered = call("/api/basketready/v1/lots/next?" + urlencode({"item": item, "asOf": "2026-12-14", "minDays": 21, "location": "LOC-WARE-001"}))
-    assert filtered["lot"] == selected["lot"]
+    local = next(r for r in reference_lots(inventory_source, item, '2026-12-14', location='LOC-WARE-001') if r['eligible'])
+    assert filtered['lot']['uid'] == local['uid']
+    assert math.isclose(local['available'], filtered['lot'].get('expectedAvailable', filtered['lot']['available']), abs_tol=1e-6)
     print(f"Next lot {item}: {selected['lot']['uid']} expires {selected['lot']['expirationDate']}, available {selected['lot']['available']}")
 for suffix in ("", "?item=unknown", "?item=PART004&asOf=bad", "?item=PART004&asOf=2026-12-11oops",
                "?item=PART004&asOf=20261211", "?item=PART004&asOf=2026-W50-5",

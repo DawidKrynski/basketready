@@ -10,6 +10,8 @@ import {
   addDays,
 } from "./api";
 import { graphMarkup, simulationMarkup } from "./charts";
+import { DecisionGate } from "./decision-gate";
+import { createPlanRefresh } from "./plan-refresh";
 import type {
   Plan,
   Blocker,
@@ -29,9 +31,10 @@ let plan: Plan | undefined;
 let businessDate: string | undefined;
 let view = "plan";
 let busy = false;
+const decisionGate = new DecisionGate();
 let panelSequence = 0;
 let viewSequence = 0;
-let loadingPlan = false;
+const loadPlan = createPlanRefresh(refreshPlan);
 let selectedUid: string | undefined;
 let panelVersion: string | undefined;
 let panelResource = "/blockers/";
@@ -90,13 +93,15 @@ function renderOverview() {
   $("#overview").innerHTML =
     `${headline}<div class="brief"><p class="brief-line">Today you can pack <strong>${n(t.basketsPackableNow)}</strong> of <strong>${n(t.basketsDue)}</strong> baskets due. <span class="risk">${money(t.valueAtRisk)} at risk.</span></p><div class="brief-bottom"><span>Orders due through <strong>${dateLabel(addDays(businessDate || plan.asOf, plan.horizonDays))}</strong>, including overdue orders</span><span><strong>${n(t.ordersPackable)}</strong> of ${n(t.ordersDue)} orders packable</span></div><div class="capacity" role="img" aria-label="${n(t.basketsPackableNow)} of ${n(t.basketsDue)} baskets packable now"><span style="width:${Math.min(100, (100 * t.basketsPackableNow) / Math.max(1, t.basketsDue))}%"></span></div></div>`;
 }
-async function loadPlan(announce = false) {
-  if (loadingPlan) return;
-  loadingPlan = true;
+async function refreshPlan(announce: boolean) {
+  const revision = decisionGate.beginRefresh();
   $("#overview").setAttribute("aria-busy", "true");
   $<HTMLButtonElement>("#refresh").disabled = true;
   try {
-    plan = await api<Plan>("/pack-plan");
+    const refreshedPlan = await api<Plan>("/pack-plan");
+    if (!decisionGate.acceptPlan(revision, refreshedPlan.planVersion))
+      throw new Error("A current plan version could not be verified. Refresh the plan before deciding.");
+    plan = refreshedPlan;
     businessDate = plan.planDate || plan.asOf;
     renderClock();
     renderOverview();
@@ -104,6 +109,7 @@ async function loadPlan(announce = false) {
     if (announce)
       report("Plan refreshed from the current inventory and orders.");
   } catch (error) {
+    decisionGate.invalidate();
     // An older backend still offers lot lookup and BI. Never replace live data with fixtures.
     try {
       const summary = await api<{ asOf: string }>("/summary");
@@ -123,7 +129,6 @@ async function loadPlan(announce = false) {
     }
     throw error;
   } finally {
-    loadingPlan = false;
     $("#overview").setAttribute("aria-busy", "false");
     $<HTMLButtonElement>("#refresh").disabled = false;
   }
@@ -205,7 +210,9 @@ async function openBlocker(
     detail.options ??= [];
     detail.affectedOrderList ??= [];
     if (sequence !== panelSequence || !dialog.open) return;
-    panelVersion = version;
+    panelVersion = decisionGate.canDecide(version) ? version : undefined;
+    if (!panelVersion)
+      report("This plan needs a fresh inventory check. Close this panel and refresh the plan before making a decision.", "warning", "#decision-status");
     $("#blocker-content").innerHTML =
       `<p class="decision-kind decision-${decisionKind(detail.type).kind}">${decisionKind(detail.type).label}</p><h2 id="blocker-title">${e(detail.title)}</h2><p class="panel-risk">${money(detail.valueAtRisk)} at risk <span>/ ${n(detail.affectedOrders)} orders</span></p><section><h3>What needs attention</h3><p>${e(detail.rootCause)}</p><p class="muted">${e(detail.impact)}</p></section><section><h3>Where the impact lands</h3><div id="graph-area"><p class="loading">Loading the impact flow...</p></div></section><section><h3>Choose the next move</h3><p class="muted">The selected action updates the plan through the SCO workflow.</p><div class="options">${detail.options.map((o) => `<article class="option ${o.recommended ? "recommended" : ""}"><div class="option-label">Option ${e(o.option)} ${o.recommended ? '<span class="pill">Recommended</span>' : ""}</div><h4>${e(o.name)}</h4><p>${e(o.description)}</p><dl><div><dt>Cost</dt><dd>${money(o.costImpact)}</dd></div><div><dt>Value recovered</dt><dd>${money(o.savedValue)}</dd></div>${o.savedBaskets !== undefined ? `<div><dt>Baskets recovered</dt><dd>${n(o.savedBaskets)}</dd></div>` : ""}</dl><button type="button" class="primary" data-decide="${e(o.option)}" aria-label="Decide: ${e(o.name)}" ${detail.status === "closed" || !panelVersion ? "disabled" : ""}>${detail.status === "closed" ? "Resolved" : "Decide"}</button></article>`).join("")}</div></section><details><summary>Orders affected (${detail.affectedOrderList.length} shown, up to 50)</summary><div class="table-scroll" tabindex="0"><table><thead><tr><th>Order / store</th><th>Basket</th><th>Qty</th><th>Ship by</th><th>Value</th></tr></thead><tbody>${detail.affectedOrderList.map((o) => `<tr><th>${e(o.orderId)}<small>${e(o.customer)}</small></th><td>${e(o.basket)}</td><td>${n(o.qty)}</td><td>${e(o.requestedShipDate)}</td><td>${money(o.value)}</td></tr>`).join("")}</tbody></table></div></details><div class="native-links"><a href="/csp/sys/exp/%25CSP.UI.Portal.SQL.Home.zen?$NAMESPACE=SC" target="_blank" rel="noopener">SCO issue in Management Portal</a><a href="/csp/sc/EnsPortal.MessageViewer.zen?$NAMESPACE=SC" target="_blank" rel="noopener">Find analysis Visual Trace</a></div><p class="footnote">Issue UID: <code>${e(uid)}</code>. In the portal, find this UID in SC_Data.Issue. In the message viewer, filter the analysis request by issueId, then open its session Visual Trace.</p>`;
     document
@@ -239,7 +246,7 @@ async function openBlocker(
 }
 
 async function decide(uid: string, option: string) {
-  if (busy || !panelVersion) return;
+  if (busy || !decisionGate.beginDecision(panelVersion)) return;
   busy = true;
   $<HTMLButtonElement>("#close-dialog").disabled = true;
   document
@@ -258,7 +265,7 @@ async function decide(uid: string, option: string) {
     report(message, "success", "#decision-status");
     report(message, "success");
     try {
-      await loadPlan();
+      await loadPlan(false, true);
     } catch {
       report(
         message +
@@ -278,7 +285,7 @@ async function decide(uid: string, option: string) {
       const message =
         "The plan changed while you were reviewing it. We reloaded the plan and options; review the new numbers and choose again.";
       try {
-        await loadPlan();
+        await loadPlan(false, true);
         if (dialog.open && selectedUid === uid)
           await openBlocker(uid, undefined, true);
         report(message, "warning", "#decision-status");
@@ -340,7 +347,7 @@ async function renderPick(sequence: number) {
 
 function renderLotForm() {
   $("#workspace").innerHTML =
-    `<section class="panel lot-panel"><p class="eyebrow">OLDEST GOOD STOCK FIRST</p><h2>Find the next lot to pick</h2><p>Skips expired stock, lots expiring within 21 days, and stock with no available quantity.</p><form id="lot-form"><label for="item">Component ID</label><div class="lot-controls"><input id="item" name="item" value="PART004" required maxlength="64" autocomplete="off" spellcheck="false"/><button class="primary" type="submit">Find eligible lot</button></div><p class="footnote">For example: PART004 / Gingerbread Cookies (10 ct)</p></form><div id="lot-result" aria-live="polite"></div></section>`;
+    `<section class="panel lot-panel"><p class="eyebrow">OLDEST GOOD STOCK FIRST</p><h2>Find the next lot to pick</h2><p>Skips expired stock, lots expiring within 21 days, humidity holds, and stock with no available quantity. Available quantities exclude reservations and recorded removals.</p><form id="lot-form"><label for="item">Component ID</label><div class="lot-controls"><input id="item" name="item" value="PART004" required maxlength="64" autocomplete="off" spellcheck="false"/><button class="primary" type="submit">Find eligible lot</button></div><p class="footnote">For example: PART004 / Gingerbread Cookies (10 ct)</p></form><div id="lot-result" aria-live="polite"></div></section>`;
   $("#lot-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const item = $<HTMLInputElement>("#item").value.trim().toUpperCase();
