@@ -34,9 +34,14 @@ def lot_list(rows, item, as_of, min_days=21, location=None):
             reserved = Decimal(str(row.get("reserved") if row.get("reserved") not in (None, "") else 0))
             if not quantity.is_finite() or not reserved.is_finite() or quantity < 0 or reserved < 0:
                 raise ValueError("Inventory quantities and reservations must be finite and nonnegative")
+            for value in (quantity, reserved):
+                serialized = float(value)
+                if not math.isfinite(serialized) or (value != 0 and serialized == 0):
+                    raise ValueError("Inventory quantity exceeds the supported numeric range")
             available = max(Decimal(0), quantity - reserved)
-            if not math.isfinite(float(available)):
-                raise ValueError("Available inventory quantity is too large")
+            serialized = float(available)
+            if not math.isfinite(serialized) or (quantity > reserved and serialized == 0):
+                raise ValueError("Available inventory quantity exceeds the supported numeric range")
         except InvalidOperation as exc:
             raise ValueError("Inventory quantities and reservations must be numeric") from exc
         expires = day(row["expirationDate"]) if row["expirationDate"] else None
@@ -83,7 +88,7 @@ def normalize_weather(payload, location, source=None):
 
 
 def humidity_days(rows, threshold=70):
-    if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not math.isfinite(threshold) or not 0 <= threshold <= 100:
+    if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not 0 <= threshold <= 100:
         raise ValueError("Threshold must be between 0 and 100")
     groups = {}
     for row in rows:

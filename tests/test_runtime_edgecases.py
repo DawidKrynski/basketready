@@ -72,14 +72,18 @@ def test_absent_numeric_values_keep_documented_zero_default(value):
 
 
 def inventory_row(**updates):
-    return dict(uid='L', lotNumber='LOT', locationId='WARE', quantity=5,
-                reserved=0, expirationDate='2027-02-01', **updates)
+    row = dict(uid='L', lotNumber='LOT', locationId='WARE', quantity=5,
+               reserved=0, expirationDate='2027-02-01')
+    row.update(updates)
+    return row
 
 
 @pytest.mark.parametrize('field,value', [
     ('quantity', float('nan')), ('quantity', float('inf')),
     ('quantity', '1e1000'), ('quantity', -1), ('quantity', True),
     ('reserved', -1), ('reserved', float('nan')), ('reserved', 'bad'),
+    ('quantity', '1e1000000'), ('reserved', '1e1000000'),
+    ('quantity', '1e-1000'), ('reserved', '1e-1000'),
 ])
 def test_fefo_rejects_inventory_that_could_invent_available_stock(field, value):
     row = inventory_row()
@@ -96,6 +100,14 @@ def test_overreservation_exposes_zero_available_stock():
     assert actual['reason'] == 'no available quantity' and not actual['eligible']
 
 
+@pytest.mark.parametrize('quantity,reserved,expected', [('0.3', '0.1', .2), ('5e-324', 0, 5e-324)])
+def test_fefo_preserves_representable_positive_inventory(quantity, reserved, expected):
+    actual = logic.lot_list([inventory_row(quantity=quantity, reserved=reserved)], 'C', '2026-12-14')[0]
+    assert actual['available'] == expected
+    assert actual['eligible']
+    json.dumps(actual, allow_nan=False)
+
+
 @pytest.mark.parametrize('min_days', [True, False, 2.5, '2.5', '02', ' 2', float('inf')])
 def test_fefo_rejects_noncanonical_min_days_before_query(monkeypatch, min_days):
     def forbidden(*args):
@@ -105,18 +117,19 @@ def test_fefo_rejects_noncanonical_min_days_before_query(monkeypatch, min_days):
     assert status == 400
 
 
-def test_fefo_invalid_inventory_is_not_serialized_as_nonfinite_json(monkeypatch):
+@pytest.mark.parametrize('quantity', [float('nan'), '1e1000000', '1e-1000'])
+def test_fefo_invalid_inventory_is_not_serialized_as_nonfinite_json(monkeypatch, quantity):
     def query(sql, *args):
         if 'FROM SC_Data.Product ' in sql:
             return [('C',)]
-        return [('L', 'LOT', 'WARE', float('nan'), 0, '2027-02-01')]
+        return [('L', 'LOT', 'WARE', quantity, 0, '2027-02-01')]
     monkeypatch.setattr(runtime, 'query', query)
     status, body = runtime.lots('C', '2026-12-14')
     assert status == 422
     json.dumps(body, allow_nan=False)
 
 
-@pytest.mark.parametrize('threshold', [True, None, '70', float('nan'), float('inf')])
+@pytest.mark.parametrize('threshold', [True, None, '70', float('nan'), float('inf'), 10**1000])
 def test_invalid_humidity_threshold_has_consistent_validation(threshold):
     with pytest.raises(ValueError):
         logic.humidity_days([], threshold)
@@ -235,6 +248,19 @@ def test_simulation_receipts_have_correct_individual_cost_and_are_not_repeated()
     assert result['totals']['poCash'] == expected
     assert result['days'][0]['poCash'] == expected
     assert result['days'][1]['poCash'] == 0
+
+
+def test_simulation_books_ancient_expired_stock_once_without_calendar_underflow():
+    from basketready.simulation import simulate
+    from test_packplan import fixture
+    data = fixture()
+    data['lots'][0].update(expiry='0001-01-01', quantity=5, reserved=1)
+    data['unitCosts'] = {'C': 2}
+    result = simulate(data, '2026-12-14', '2026-12-15', 'none')
+    assert result['totals']['wasteUnits'] == 4
+    assert result['totals']['wasteValue'] == 8
+    assert result['days'][1]['wasteUnits'] == 0
+    assert result['totals']['basketsPacked'] == 0
 
 
 @pytest.mark.parametrize('invalid_disposition', [None, -1, float('nan'), float('inf')])

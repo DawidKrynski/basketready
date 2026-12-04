@@ -47,10 +47,10 @@ def measure(name, operation, repeats):
     if digest(traced) != expected:
         raise RuntimeError(f'{name}: memory measurement changed its result')
     return dict(case=name, digest=expected, repeats=repeats,
-        medianSeconds=round(statistics.median(elapsed), 6),
-        minSeconds=round(min(elapsed), 6), maxSeconds=round(max(elapsed), 6),
-        medianCpuSeconds=round(statistics.median(cpu), 6),
-        peakPythonMiB=round(peak / 1024**2, 3))
+        medianSeconds=statistics.median(elapsed),
+        minSeconds=min(elapsed), maxSeconds=max(elapsed),
+        medianCpuSeconds=statistics.median(cpu),
+        peakPythonMiB=peak / 1024**2)
 
 
 def bounded_integer(minimum, maximum):

@@ -1,6 +1,7 @@
 """Bounded SQL reads of the native SCO model, normalized for the pure planner."""
 from collections import defaultdict
 from datetime import timedelta
+from decimal import Decimal
 import json
 import math
 from .logic import day, delivery
@@ -20,6 +21,8 @@ def number(value):
         raise ValueError('Numeric planning values must be finite numbers') from exc
     if not math.isfinite(result):
         raise ValueError('Numeric planning values must be finite')
+    if result == 0 and value not in (None, '') and Decimal(str(value)) != 0:
+        raise ValueError('Numeric planning value is below the supported range')
     return result
 
 
@@ -27,6 +30,13 @@ def quantity(value):
     result = number(value)
     if result < 0:
         raise ValueError('Planning quantities must be nonnegative')
+    return result
+
+
+def add_quantity(total, value):
+    result = total + quantity(value)
+    if not math.isfinite(result):
+        raise ValueError('Combined planning quantities must be finite')
     return result
 
 
@@ -40,10 +50,12 @@ def snapshot(as_of):
     for r in bom:
         r['qty'], r['alternate'] = quantity(r['qty']), bool(r['alternate'])
     basket_ids = {r['basket'] for r in bom}
-    shipped = dict(query('''SELECT l.salesOrderLineId,SUM(l.quantityShipped) FROM SC_Data.SalesShipmentLine l
+    shipped = defaultdict(float)
+    for line_id, qty in query('''SELECT l.salesOrderLineId,l.quantityShipped FROM SC_Data.SalesShipmentLine l
                            JOIN SC_Data.SalesShipment s ON s.uid=l.salesShipmentId
-                           WHERE s.actualShipDate IS NOT NULL AND CAST(s.actualShipDate AS DATE)<=?
-                           GROUP BY l.salesOrderLineId''', snapshot_date))
+                           WHERE s.actualShipDate IS NOT NULL AND CAST(s.actualShipDate AS DATE)<=?''', snapshot_date):
+        # Validate before aggregation so opposite signs cannot conceal bad rows.
+        shipped[line_id] = add_quantity(shipped[line_id], qty)
     orders = records('''SELECT l.uid,o.uid,l.productId,l.quantity,l.value,o.orderValue,
                        COALESCE(l.requestedShipDate,o.requestedShipDate,o.committedShipDate),c.name
                        FROM SC_Data.SalesOrderLine l JOIN SC_Data.SalesOrder o ON o.uid=l.salesOrderId
@@ -90,7 +102,7 @@ def snapshot(as_of):
     for r in shipments:
         r['qty'] = quantity(r['qty'])
         if r['actual'] and day(r['actual']) <= stamp:
-            received[r['lineId']] += r['qty']
+            received[r['lineId']] = add_quantity(received[r['lineId']], r['qty'])
             late = delivery(r['actual'], r['lineDue'], r['orderDue'], r['shipDue'])['daysLate']
             if late is not None:
                 delays[r['supplier']].append(late)
@@ -126,6 +138,8 @@ def snapshot(as_of):
         uid = str(row[0])
         return (0, int(uid[2:])) if uid.startswith('P-') and uid[2:].isdigit() else (1, uid)
     policies = [json.loads(row[1]) for row in sorted(policy_rows, key=policy_order)]
+    from .packplan import validate_policies
+    validate_policies(policies)
     for po, arrival in query('SELECT purchaseOrderId,arrivalDate FROM SC_Data.PackExpedite WHERE expedited=1'):
         if isinstance(arrival, int):
             from datetime import date
@@ -147,7 +161,7 @@ def snapshot(as_of):
     dispositions = records('SELECT uid,lotUid,quantity,disposition FROM SC_Data.PackDisposition', 'uid lotUid qty disposition')
     disposed = defaultdict(float)
     for row in dispositions:
-        disposed[row['lotUid']] += quantity(row['qty'])
+        disposed[row['lotUid']] = add_quantity(disposed[row['lotUid']], row['qty'])
     for lot in lots:
         lot['quantity'] = max(lot['reserved'], lot['quantity'] - disposed[lot['uid']])
     return dict(snapshotDate=snapshot_date, demandHorizon='2027-01-31', forecast=forecast,

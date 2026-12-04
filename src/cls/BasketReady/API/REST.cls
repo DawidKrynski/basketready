@@ -64,7 +64,9 @@ ClassMethod LotJSON(item As %String, asOf As %String, minDays As %String, locati
         from basketready.runtime import query
         from basketready.packdata import quantity
         try:
-            removed = {uid: quantity(value) for uid, value in query('SELECT lotUid,SUM(quantity) FROM SC_Data.PackDisposition GROUP BY lotUid')}
+            removed = {}
+            for uid, value in query('SELECT lotUid,quantity FROM SC_Data.PackDisposition'):
+                removed[uid] = quantity(removed.get(uid, 0) + quantity(value))
         except ValueError:
             status, body = 422, {'message': 'Recorded inventory dispositions must be finite and nonnegative'}
     if status == 200:

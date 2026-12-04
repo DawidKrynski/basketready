@@ -22,36 +22,101 @@ def matches_cache(value, schema):
             return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
         except OverflowError:
             return False
+    if schema == (int, float, type(None)):
+        return value is None or matches_cache(value, (int, float))
+    if schema is int:
+        return type(value) is int
     return isinstance(value, schema)
+
+
+def finite_cache_tree(value):
+    """Optional nested fields must also be safe to display and serialize."""
+    pending = [value]
+    while pending:
+        row = pending.pop()
+        if isinstance(row, dict):
+            pending.extend(row.values())
+        elif isinstance(row, list):
+            pending.extend(row)
+        elif isinstance(row, (int, float)) and not isinstance(row, bool):
+            if not matches_cache(row, (int, float)):
+                return False
+    return True
+
+
+def valid_cached_action(action):
+    if not isinstance(action, dict) or not isinstance(action.get('kind'), str):
+        return False
+    kind = action['kind']
+    schemas = {
+        'expedite': dict(po=str),
+        'substitute': dict(component=str, replacement=str, baskets=[str]),
+        'release': dict(lots=[str]),
+        'resequence': {},
+        'waste-priority': dict(component=str),
+        'dispose': dict(disposition=str, lots=[dict(lotUid=str, qty=(int, float))]),
+        'postpone': dict(po=str, arrival=str, lineIds=[str], notBefore=dict),
+        'reduce': dict(po=str, needed=dict),
+        'keep': dict(group=str),
+        'group': dict(actions=list),
+    }
+    if kind not in schemas or not matches_cache(action, schemas[kind]):
+        return False
+    if kind == 'group':
+        return all(valid_cached_action(child) for child in action['actions'])
+    if kind == 'reduce':
+        return all(matches_cache(qty, (int, float)) and qty >= 0 for qty in action['needed'].values())
+    if kind == 'dispose':
+        return (action['disposition'] in ('promotion', 'donation', 'write-off')
+                and all(row['qty'] >= 0 for row in action['lots']))
+    if kind == 'resequence':
+        return action.get('priority', 'due') == 'due'
+    if kind == 'postpone':
+        from .packplan import validate_policies
+        try:
+            validate_policies([action])
+        except ValueError:
+            return False
+    return True
 
 
 def valid_plan_cache(value, fingerprint, as_of, horizon):
     number = (int, float)
+    demand = dict(openOrders=number, forecastGross=number, forecastConsumed=number,
+                  forecastNet=number, total=number, horizonEnd=str)
+    component = dict(componentId=str, qtyPerBasket=number, eligibleNow=number,
+        inboundInHorizon=number, eligibleByLocation=[dict(locationId=str, eligibleNow=number,
+            inboundInHorizon=number)], excluded=[dict(reason=str, qty=number)])
+    waste_lot = dict(lotUid=str, componentId=str, units=number, value=(int, float, type(None)),
+        unitCost=(int, float, type(None)), unusableDate=str, expirationDate=str,
+        location=str, inbound=bool, expired=bool)
     schema = dict(asOf=str, planDate=str, snapshotDate=str, horizonDays=int, planVersion=str,
         totals={key: number for key in ('ordersDue', 'ordersPackable', 'basketsDue', 'basketsPackableNow',
                                       'basketsPackableInHorizon', 'valueDue', 'valueAtRisk')},
         baskets=[dict(productId=str, name=str, basketsDue=number, packableNow=number,
-                      packableInHorizon=number, shortfall=number, valueAtRisk=number, components=list)],
+                      packableInHorizon=number, shortfall=number, valueAtRisk=number, components=[component])],
         blockers=[dict(issueUid=str, type=str, status=str, title=str, componentId=str,
             affectedBaskets=[str], affectedOrders=number, valueAtRisk=number, rootCause=str, impact=str,
-            affectedOrderList=list, options=[dict(option=str, name=str, description=str,
+            affectedOrderList=[dict(orderId=str, basket=str, qty=number, requestedShipDate=str, value=number)],
+            options=[dict(option=str, name=str, description=str, savedBaskets=number, netValue=number,
                 costImpact=number, savedValue=number, recommended=bool, _action=dict(kind=str))])],
         decisionCounts={key: number for key in ('shortage', 'waste', 'buying', 'humidity', 'total')},
         headline={key: number for key in ('packReadyToday', 'basketsDueThisWeek', 'wasteValue',
                                         'wasteUnits', 'unneededPoValue', 'valueAtRisk')},
-        demand=dict(openOrders=number, forecastGross=number, forecastConsumed=number, forecastNet=number,
-                    total=number, horizonEnd=str, throughHorizon=dict),
-        waste=dict(lots=list, units=number, value=number),
+        demand=dict(demand, throughHorizon=demand),
+        waste=dict(lots=[waste_lot], units=number, value=number, unknownCostUnits=number),
         _allocation=dict(orders=[dict(uid=str, orderId=str, basket=str, qty=number, unitValue=number, due=str)],
             now=dict, packed=dict, stock=dict, lots=list, recipes=dict, remaining=dict, remainingByLocation=dict,
             events=[dict(lineId=str, baskets=number, day=str)],
             picks=[dict(lotUid=str, lotNumber=str, componentId=str, qty=number, zone=str,
                 basketProductId=str, salesOrderId=str, salesOrderLineId=str, day=str, inbound=bool)]))
-    if not matches_cache(value, schema):
+    if not matches_cache(value, schema) or not finite_cache_tree(value):
         return False
     allocation = value['_allocation']
     return (value['planVersion'] == fingerprint and value['asOf'] == as_of
             and value['planDate'] == as_of and value['horizonDays'] == horizon
+            and all(valid_cached_action(option['_action'])
+                    for blocker in value['blockers'] for option in blocker['options'])
             and all(matches_cache(allocation['packed'].get(row['uid']), number)
                     and matches_cache(allocation['now'].get(row['uid']), number)
                     for row in allocation['orders']))
@@ -63,7 +128,7 @@ def valid_simulation_cache(value, start, end, policy):
         'valueShippedOnTime', 'valueLost', 'wasteValue', 'wasteUnits', 'poCash', 'poCashSaved',
         'poCashDeferred', 'recoveryValue', 'dispositionCostValue')}
     if not matches_cache(value, dict(snapshotDate=str, planDate=str, policy=str,
-        days=[dict(metrics, date=str)], totals=dict(metrics, decisionCost=number, netValue=number))):
+        days=[dict(metrics, date=str)], totals=dict(metrics, decisionCost=number, netValue=number))) or not finite_cache_tree(value):
         return False
     expected = [(date.fromisoformat(start) + timedelta(days=i)).isoformat()
                 for i in range((date.fromisoformat(end) - date.fromisoformat(start)).days + 1)]
@@ -82,15 +147,16 @@ def evaluated(data, as_of, horizon, with_options=True):
     if cached:
         try:
             previous = json.loads(cached[0][0])
-        except (ValueError, TypeError):
-            previous = None
-        if valid_plan_cache(previous, fingerprint, str(as_of), horizon):
+            valid = valid_plan_cache(previous, fingerprint, str(as_of), horizon)
+        except (ValueError, TypeError, RecursionError):
+            valid = False
+        if valid:
             previous['decisions'] = previous['blockers']
             return previous
     result = with_humidity(data, plan(data, as_of, horizon, with_options))
     result = enrich(data, result, with_options)
     if with_options:
-        save('BasketReady.Data.Scenario', key, payload=json.dumps(result))
+        save('BasketReady.Data.Scenario', key, payload=json.dumps(result, allow_nan=False))
     return result
 
 
@@ -193,7 +259,7 @@ def dispatch(endpoint, uid='', as_of='', horizon='7', component='', body='', sta
                 if str(int(offset)) != str(offset) or str(int(limit)) != str(limit) or int(offset) < 0 or not 1 <= int(limit) <= 100:
                     raise ValueError()
                 offset, limit = int(offset), int(limit)
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, OverflowError):
                 raise APIError(400, 'invalid-parameters', 'offset must be a nonnegative integer; limit must be 1..100')
         if endpoint == 'simulate':
             start = start or as_of
@@ -255,13 +321,14 @@ def simulation_result(baseline, start, end, policy):
     if rows:
         try:
             cached = json.loads(rows[0][0])
-        except (ValueError, TypeError):
-            cached = None
-        if (isinstance(cached, dict) and cached.get('inputVersion') == fingerprint
-                and valid_simulation_cache(cached.get('result'), start, end, policy)):
+            valid = (isinstance(cached, dict) and cached.get('inputVersion') == fingerprint
+                     and valid_simulation_cache(cached.get('result'), start, end, policy))
+        except (ValueError, TypeError, RecursionError):
+            valid = False
+        if valid:
             return cached['result']
     result = simulate(baseline, start, end, policy)
-    save('BasketReady.Data.Scenario', key, payload=json.dumps(dict(inputVersion=fingerprint, result=result)))
+    save('BasketReady.Data.Scenario', key, payload=json.dumps(dict(inputVersion=fingerprint, result=result), allow_nan=False))
     return result
 
 

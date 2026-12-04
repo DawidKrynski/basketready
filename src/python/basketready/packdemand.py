@@ -4,6 +4,7 @@ from collections import defaultdict
 from datetime import timedelta
 import math
 from .logic import day
+from .packplan import quantity, public_quantity, quantity_sum
 
 
 def consumption_index(data):
@@ -14,14 +15,31 @@ def consumption_index(data):
                 (day(row['due']), row['uid'], row['qty']))
     result = {}
     for key, rows in grouped.items():
-        dates, quantities = [], [0]
-        for stamp, _, qty in sorted(rows):
-            dates.append(stamp)
-            quantities.append(quantities[-1] + qty)
-            if not math.isfinite(quantities[-1]):
-                raise ValueError('Combined order quantity exceeds the supported numeric range')
-        result[key] = dates, quantities
+        ordered = sorted(rows)
+        dates = [row[0] for row in ordered]
+        tree = [0] * len(ordered) + [quantity(row[2]) for row in ordered]
+        for index in range(len(ordered) - 1, 0, -1):
+            tree[index] = tree[2 * index] + tree[2 * index + 1]
+        public_quantity(tree[1], 'Combined order quantity')
+        result[key] = dates, tree
     return result
+
+
+def range_quantity(dates, tree, first, last):
+    # Sum disjoint ranges instead of subtracting nearly equal cumulative totals.
+    left = bisect_left(dates, first) + len(dates)
+    right = bisect_right(dates, last) + len(dates)
+    quantities = []
+    while left < right:
+        if left % 2:
+            quantities.append(tree[left])
+            left += 1
+        if right % 2:
+            right -= 1
+            quantities.append(tree[right])
+        left //= 2
+        right //= 2
+    return public_quantity(quantity_sum(quantities), 'Consumed order quantity')
 
 
 def buckets(data, start, end):
@@ -30,8 +48,12 @@ def buckets(data, start, end):
     for bucket in sorted(data.get('forecast', []), key=lambda r: r['uid']):
         first = day(bucket['start'])
         days = bucket['days']
-        if (isinstance(days, bool) or not isinstance(days, (int, float))
-                or not math.isfinite(days) or days != int(days)):
+        try:
+            valid = (not isinstance(days, bool) and isinstance(days, (int, float))
+                     and math.isfinite(days) and days == int(days))
+        except OverflowError:
+            valid = False
+        if not valid:
             raise ValueError('Forecast bucket days must be a finite integer')
         length = int(days)
         if length <= 0:
@@ -43,8 +65,8 @@ def buckets(data, start, end):
         visible_start, visible_end = max(start, first), min(end, last)
         if visible_start > visible_end:
             continue
-        dates, quantities = index.get((bucket['basket'], bucket['location']), ([], [0]))
-        consumed = quantities[bisect_right(dates, last)] - quantities[bisect_left(dates, first)]
+        dates, quantities = index.get((bucket['basket'], bucket['location']), ([], []))
+        consumed = range_quantity(dates, quantities, first, last)
         yield bucket, length, consumed, visible_start, visible_end
 
 
@@ -76,8 +98,8 @@ def split(data, start, end):
     gross = consumed = 0
     for b, days, used, visible_start, visible_end in buckets(data, start, end):
         overlap = (visible_end - visible_start).days + 1
-        gross += b['qty'] * overlap / days
-        consumed += min(b['qty'], used) * overlap / days
+        gross += b['qty'] * (overlap / days)
+        consumed += min(b['qty'], used) * (overlap / days)
     return dict(openOrders=round(real, 6), forecastGross=round(gross, 6),
                 forecastConsumed=round(consumed, 6), forecastNet=round(forecast, 6),
                 total=round(real + forecast, 6), horizonEnd=str(end))

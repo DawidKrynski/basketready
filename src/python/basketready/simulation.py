@@ -98,7 +98,7 @@ def simulate(baseline, start, end, policy):
         data['inbound'] = [r for r in data['inbound'] if r['uid'] not in arrived]
         # Once a lot crosses the strict basket shelf-life boundary, book the loss once.
         for lot in data['lots']:
-            if lot.get('expiry') and day(lot['expiry']) - timedelta(days=21) <= stamp:
+            if lot.get('expiry') and (day(lot['expiry']) - stamp).days <= 21:
                 unused = max(0, lot['quantity'] - lot.get('reserved', 0))
                 daily_economic['wasteUnits'] += unused
                 daily_economic['wasteValue'] += unused * data.get('unitCosts', {}).get(lot['component'], 0)

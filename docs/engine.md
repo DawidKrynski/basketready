@@ -1,8 +1,62 @@
 # The Monday model
 
+## Follow-up review
+
+The review of the preceding change now passes **490 Python tests**, including
+**82 additional cases**, and **14 HTTP client tests**. The quantity oracle checks
+1,024 seeded fractional stock/recipe combinations against independent `Decimal`
+arithmetic, including complete recipe consumption and conservation of every unit.
+All four generated demonstrations still match their declared totals. The serial
+benchmark completed **24 cases**, checking unchanged inputs and stable hashes.
+
+Additional confirmed defects and corrections:
+
+| Trigger | Failure reproduced | Correction |
+| --- | --- | --- |
+| Ten lots of `0.1`, large stock near `2**52`, repeated small picks | Lost capacity, invented baskets, or stock that did not decrease | Integer arithmetic with exact decimal fractions for allocation; no floating-point tolerance can add stock |
+| A small order after a much larger order outside the forecast bucket | Prefix subtraction lost the small order and counted its forecast again | Indexed disjoint range sums preserve the relevant quantities and large integer units |
+| Large forecast quantity over several days | Multiplication overflowed before division reduced the result | Apply the bounded overlap ratio before multiplying |
+| A remote hold or remote receipt for the same component | Local shortage offered an irrelevant inspection or expedite | Causes and candidate actions use the affected order locations |
+| Negative shipment/disposition mixed with positive rows; aggregate overflow | SQL totals hid invalid rows, or infinite totals silently removed demand/stock | Validate each source row before summing and check aggregate range; reject with HTTP 422 |
+| Numeric underflow, oversized decimal values, or calendar extrema | Positive stock became zero; validation raised an unhandled exception | Reject unsupported numbers and date shifts explicitly; simulation can book already-expired stock without calendar subtraction |
+| Incomplete policies or a non-object simulation baseline | Unhandled key/type errors during planning | Validate source structure, policy-specific fields and dates before evaluation |
+| Nested cache corruption, incomplete actions, invalid postpone dates | Invalid API fields or invalid decisions could survive a matching version | Check nested response fields, action schemas, dates and finite values; rebuild bad/deeply nested cache |
+| Nonfinite pagination or a boolean integer field | Unhandled conversion or incorrect cache acceptance | Explicit HTTP 400 and strict integer validation |
+| Sub-microsecond time or sub-kibibyte memory budgets | Rounded measurements incorrectly passed a lower budget | Compare full-precision measurements; round only when presenting results |
+
+The planning algorithm version is now `7`, invalidating earlier plan and
+simulation caches. Cache writes also reject nonfinite JSON values.
+
+Final measurements: Linux x86_64, Python 3.14.7, seed 1729, one worker, three
+timed repetitions after warm-up; memory uses a separate traced run.
+
+| Orders | Allocation | Plan without options | Forecast expansion | Full plan | Full-plan peak Python memory |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 250 | 5.13 ms | 7.81 ms | 2.87 ms | 199.28 ms | 2.69 MiB |
+| 1,000 | 16.78 ms | 23.44 ms | 11.45 ms | 644.41 ms | 9.13 MiB |
+| 2,500 | 35.11 ms | 55.68 ms | 29.33 ms | 1,522.95 ms | 21.62 MiB |
+
+Exact quantity accounting increases CPU cost. A separate three-repeat comparison
+before the final integer conversion optimization measured the 2,500-order full
+plan at 1,331.86 ms before correction and 1,659.55 ms after correction. The final
+measurement above includes that optimization. These are local cold evaluations,
+not HTTP throughput or evidence of meeting the one-second warm-cache target.
+
+Changed implementation files: `packplan.py`, `packdemand.py`, `packprojection.py`,
+`packdata.py`, `packservice.py`, `logic.py`, `simulation.py`,
+`BasketReady/API/REST.cls`, and `scripts/benchmark.py`. Regression coverage is in
+`test_packplan_regressions.py`, `test_packservice_regressions.py`,
+`test_rest_regressions.py`, `test_quantity_oracle.py`, `test_runtime_edgecases.py`,
+and `test_benchmark.py`.
+
+Validation is offline. The embedded Python REST adapter uses database substitutes;
+no installed IRIS compilation, live SQL/workflow contention, HTTP load, browser
+acceptance, or pinned frontend rebuild was performed. No frontend code changed
+during this follow-up. Earlier performance observations below are historical.
+
 ## Resilience and performance checks
 
-The current offline audit passes **408 Python tests** (160 before the changes)
+The initial offline audit passed **408 Python tests** (160 before the changes)
 and **14 HTTP client tests**. The four [disruption demonstrations](judges-script.md#four-reproducible-disruption-demonstrations)
 are generated inputs with independently specified totals, not stored planner
 answers. Their JSON fixtures reproduce exactly from `basketready.demo.scenario`.
@@ -15,7 +69,7 @@ Confirmed defects and corrections:
 | Alternate has a different quantity | Original recipe quantity was consumed | Alternate quantity is used and combined with an existing ingredient |
 | Duplicate receipt/order/forecast IDs | Dictionary entries could overwrite independent demand or stock | Duplicate and generated-ID collisions are rejected before allocation |
 | Negative reservation, shipment or disposition; NaN/Inf; overflow | Invented availability, non-JSON values or arithmetic exceptions | Invalid numeric source data is rejected, with HTTP 422 through both Python and REST adapters |
-| Tiny recipe quantity or binary fraction | Fixed epsilon could invent capacity or lose a whole basket | One representational-step capacity correction preserves `.3/.1 = 3` and never allocates from zero stock |
+| Tiny recipe quantity or binary fraction | Fixed epsilon could invent capacity or lose a whole basket | Exact quantity arithmetic preserves `.3/.1 = 3` and never allocates from zero stock |
 | Conflicting policies or more than ten saved policies | Different precedence could share a version or load in the wrong order | Version includes policy sequence; persisted `P-N` records use numeric order |
 | Ended humidity hold or future allocation | Recovery stayed blocked or a required purchase could be reduced | Hold end date and effective allocation date are honored |
 | Simulation window cuts a forecast bucket | Orders after the window were removed before consuming forecast | The full bucket's orders consume forecast before clipping the simulation |
@@ -24,7 +78,7 @@ Confirmed defects and corrections:
 | Successful HTTP response contains broken or non-object JSON | Empty data reached the screen | Client reports an explicit error and preserves conflict/validation statuses; uncertain POSTs are not retried automatically |
 
 Performance changes replace per-order scans of all lots with location/component
-pools and FEFO cursors. Forecast consumption uses indexed order dates and prefix
+pools and FEFO cursors. Forecast consumption uses indexed order dates and range
 sums, and expands only intersecting days. Dispositions are aggregated in one pass;
 simulation receipt costs use an index. Identical option actions share results
 within one plan only. The regression with ten blockers performs **3 rather than

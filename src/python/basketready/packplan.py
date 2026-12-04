@@ -2,6 +2,7 @@
 from collections import defaultdict
 from copy import deepcopy
 from datetime import timedelta
+from fractions import Fraction
 from hashlib import sha256
 import json
 import math
@@ -18,18 +19,56 @@ def money(value):
 
 
 def finite_number(value, name, nonnegative=False):
-    if (isinstance(value, bool) or not isinstance(value, (int, float))
-            or not math.isfinite(value) or (nonnegative and value < 0)):
+    try:
+        valid = (not isinstance(value, bool) and isinstance(value, (int, float))
+                 and math.isfinite(value) and (not nonnegative or value >= 0))
+    except OverflowError:
+        valid = False
+    if not valid:
         qualifier = 'nonnegative finite' if nonnegative else 'finite'
         raise ValueError(f'{name} must be a {qualifier} number')
     return value
+
+
+def shifted_day(value, days, name):
+    try:
+        return day(value) + timedelta(days=days)
+    except OverflowError as exc:
+        raise ValueError(f'{name} exceeds the supported date range') from exc
+
+
+def quantity(value):
+    """Use decimal input quantities exactly while allocating shared inventory."""
+    if isinstance(value, int) or (isinstance(value, float) and value.is_integer()):
+        return int(value)
+    return value if isinstance(value, Fraction) else Fraction(str(value))
+
+
+def public_quantity(value, name='Quantity'):
+    if isinstance(value, int) and abs(value) <= 2 ** 53:
+        return value
+    try:
+        result = int(value) if value.denominator == 1 else float(value)
+    except OverflowError as exc:
+        raise ValueError(f'{name} exceeds the supported numeric range') from exc
+    finite_number(result, name)
+    if value and not result:
+        raise ValueError(f'{name} is below the supported numeric range')
+    return result
+
+
+def quantity_sum(values):
+    result = 0
+    for value in values:
+        result += quantity(value)
+    return result
 
 
 def version(data, as_of, horizon):
     # Policy precedence is significant; physical order of other SQL rows is not.
     canonical = {key: sorted(value, key=lambda r: json.dumps(r, sort_keys=True, default=str))
                  if isinstance(value, list) and key != 'policies' else value for key, value in data.items()}
-    return sha256(json.dumps([6, canonical, str(as_of), horizon], sort_keys=True,
+    return sha256(json.dumps([7, canonical, str(as_of), horizon], sort_keys=True,
                              separators=(',', ':'), default=str).encode()).hexdigest()[:24]
 
 
@@ -54,8 +93,8 @@ def recipes(data):
     replacements = {(p['basket'], p['component']): p['replacement']
                     for p in data.get('policies', []) if p['kind'] == 'substitute'}
     for row in data['bom']:
-        if (isinstance(row['qty'], bool) or not isinstance(row['qty'], (int, float))
-                or not math.isfinite(row['qty']) or row['qty'] <= 0):
+        finite_number(row['qty'], 'BOM quantities')
+        if row['qty'] <= 0:
             raise ValueError('BOM quantities must be positive finite numbers')
         if not row.get('alternate'):
             primary[row['basket']][row['component']].append(row['qty'])
@@ -67,14 +106,49 @@ def recipes(data):
             replacement = replacements.get((basket, component), component)
             result[basket][replacement].extend(alternate.get((basket, component, replacement), quantities))
     try:
-        return {basket: [(component, math.fsum(rows[component])) for component in sorted(rows)]
+        return {basket: [(component, public_quantity(quantity_sum(rows[component]), 'Combined BOM quantity'))
+                         for component in sorted(rows)]
                 for basket, rows in result.items()}
     except OverflowError as exc:
         raise ValueError('Combined BOM quantity exceeds the supported numeric range') from exc
 
 
+def validate_policies(policies):
+    required = {
+        'release': ('lotUid',), 'substitute': ('basket', 'component', 'replacement'),
+        'expedite': ('po', 'arrival'), 'postpone': ('po', 'arrival'),
+        'resequence': (), 'waste-priority': ('component',), 'buy-reviewed': ('group',),
+    }
+    if not isinstance(policies, list):
+        raise ValueError('Planning policies must be a list')
+    for policy in policies:
+        if not isinstance(policy, dict) or not isinstance(policy.get('kind'), str):
+            raise ValueError('Planning policies must be objects with a kind string')
+        kind = policy['kind']
+        if kind not in required or any(not isinstance(policy.get(key), str) or not policy[key]
+                                       for key in required[kind]):
+            raise ValueError('Planning policy has an unsupported kind or missing fields')
+        if kind in ('postpone', 'expedite'):
+            from datetime import date
+            try:
+                if date.fromisoformat(policy['arrival']).isoformat() != policy['arrival']:
+                    raise ValueError()
+                prior = policy.get('notBefore', {})
+                if not isinstance(prior, dict) or any(not isinstance(key, str) or not isinstance(value, str)
+                        or date.fromisoformat(value).isoformat() != value for key, value in prior.items()):
+                    raise ValueError()
+            except (TypeError, ValueError) as exc:
+                raise ValueError('Planning policy dates must be YYYY-MM-DD') from exc
+            lines = policy.get('lineIds', [])
+            if not isinstance(lines, list) or any(not isinstance(line, str) for line in lines):
+                raise ValueError('Planning policy lineIds must be strings')
+
+
 def validate_quantities(data):
     """Reject corrupt quantities before they can create or overwrite stock."""
+    if not isinstance(data, dict) or any(not isinstance(data.get(key), list) for key in ('lots', 'orders', 'bom')):
+        raise ValueError('Planning data requires lots, orders and bom lists')
+    validate_policies(data.get('policies', []))
     for collection, fields in (('lots', ('quantity', 'reserved')), ('orders', ('qty', 'unitValue', 'orderValue')),
                                ('inbound', ('qty', 'unitCost')), ('forecast', ('qty',)),
                                ('allocations', ('baskets',))):
@@ -164,22 +238,26 @@ def allocate(data, as_of, horizon):
     if len({r['uid'] for r in orders}) != len(orders):
         raise ValueError('Duplicate expanded demand identifier')
     by_recipe = recipes(data)
+    exact_recipes = {basket: {component: quantity(per) for component, per in recipe}
+                     for basket, recipe in by_recipe.items()}
+    order_quantities = {row['uid']: quantity(row['qty']) for row in orders}
     high_value = any(p['kind'] == 'resequence' for p in data.get('policies', []))
     orders = sorted(orders, key=lambda r: (r.get('source') == 'forecast', ((-r['unitValue'], day(r['due']), r['uid']) if high_value else
                      (day(r['due']) >= start, day(r['due']), -r['orderValue'], r['orderId'], r['uid']))))
     lots = [dict(r, inbound=False, arrival=start.isoformat()) for r in data['lots']] + inbound_lots(data, start)
     lots.sort(key=lambda r: (str(r.get('expiry') or '9999'), r['uid']))
-    stock = {r['uid']: max(0, r['quantity'] - r.get('reserved', 0)) for r in lots}
+    stock = {r['uid']: max(0, quantity(r['quantity']) - quantity(r.get('reserved', 0))) for r in lots}
     by_component = defaultdict(list)
     for lot in lots:
         by_component[(lot['component'], lot.get('location', 'LOC-WARE-001'))].append(lot)
-    committed = defaultdict(float)
+    committed = defaultdict(int)
     for c in data.get('allocations', []):
         if day(c['day']) <= start:
-            committed[c['lineId']] += c['baskets']
+            committed[c['lineId']] += quantity(c['baskets'])
     priority_components = {p['component'] for p in data.get('policies', []) if p['kind'] == 'waste-priority'}
-    release_days = {r['uid']: day(r['due']) - timedelta(days=6 if any(c in priority_components for c, _ in by_recipe.get(r['basket'], [])) else 0) for r in orders}
-    packed = {r['uid']: min(r['qty'], committed[r['uid']]) for r in orders}
+    release_days = {r['uid']: shifted_day(r['due'], -6 if any(c in priority_components for c, _ in by_recipe.get(r['basket'], [])) else 0,
+                                         'Demand release date') for r in orders}
+    packed = {r['uid']: min(order_quantities[r['uid']], quantity(committed[r['uid']])) for r in orders}
     now = dict(packed)
     picks, events = [], []
     remaining_pools = {}
@@ -188,11 +266,12 @@ def allocate(data, as_of, horizon):
         pools = {component: [lot for lot in items if stock[lot['uid']] > 0
                   and day(lot['arrival']) <= stamp and not exclusion(lot, stamp, data)]
                  for component, items in by_component.items()}
-        available = {c: finite_number(sum(stock[l['uid']] for l in items), 'Available stock')
-                     for c, items in pools.items()}
+        available = {c: sum(stock[l['uid']] for l in items) for c, items in pools.items()}
+        for value in available.values():
+            public_quantity(value, 'Available stock')
         cursors = defaultdict(int)
         for order in orders:
-            need = order['qty'] - packed[order['uid']]
+            need = order_quantities[order['uid']] - packed[order['uid']]
             if need <= 0:
                 continue
             if (order.get('source') == 'forecast' or data.get('dailyProjection')) and release_days[order['uid']] > stamp:
@@ -201,20 +280,19 @@ def allocate(data, as_of, horizon):
             if need <= 0 or not recipe:
                 continue
             # Alternate recipes can merge two primary components into one.
-            required = dict(recipe)
+            required = exact_recipes[order['basket']]
             location = order.get('location', 'LOC-WARE-001')
             local_available = {c: available.get((c, location), 0) for c in required}
             if order.get('source') == 'forecast':
-                count = min([need] + [local_available.get(c, 0) / q for c, q in required.items()])
+                count = min([need] + [Fraction(local_available.get(c, 0), q) for c, q in required.items()])
             else:
-                # Correct one representational step, without inventing small units.
-                # For example, 0.3 / 0.1 is one step below three in binary floats.
-                count = min([math.floor(need)] + [math.floor(math.nextafter(
-                    min(need, local_available.get(c, 0) / q), math.inf)) for c, q in required.items()])
+                count = min([math.floor(need)] + [local_available.get(c, 0) // q
+                                                  for c, q in required.items()])
             if count <= 0:
                 continue
             for component, per in required.items():
                 consume = count * per
+                public_quantity(consume, 'Required component quantity')
                 key = (component, location)
                 available[key] = max(0, available[key] - consume)
                 items = pools[key]
@@ -227,23 +305,27 @@ def allocate(data, as_of, horizon):
                     stock[lot['uid']] -= qty
                     consume -= qty
                     picks.append(dict(lotUid=lot['uid'], lotNumber=lot.get('lotNumber') or lot['uid'],
-                                      componentId=component, qty=qty, zone=lot.get('zone', 'ambient'),
+                                      componentId=component, qty=public_quantity(qty), zone=lot.get('zone', 'ambient'),
                                       basketProductId=order['basket'], salesOrderId=order['orderId'],
                                       salesOrderLineId=order['uid'], day=stamp.isoformat(), inbound=lot['inbound'], source=order.get('source', 'orders')))
                     if consume <= 0:
                         break
             packed[order['uid']] += count
-            events.append(dict(lineId=order['uid'], baskets=count, day=stamp.isoformat()))
+            events.append(dict(lineId=order['uid'], baskets=public_quantity(quantity(count)), day=stamp.isoformat()))
         if offset == 0:
             now = dict(packed)
         remaining_pools = available
-    remaining = defaultdict(float)
+    remaining = defaultdict(int)
     local_remaining = defaultdict(dict)
     for (component, location), qty in remaining_pools.items():
         remaining[component] += qty
-        local_remaining[component][location] = qty
+        local_remaining[component][location] = public_quantity(qty)
+    stock = {key: public_quantity(value) for key, value in stock.items()}
+    now = {key: public_quantity(value) for key, value in now.items()}
+    packed = {key: public_quantity(value) for key, value in packed.items()}
     return dict(orders=orders, now=now, packed=packed, picks=picks, events=events, stock=stock, lots=lots,
-                remaining=dict(remaining), remainingByLocation=dict(local_remaining), recipes=by_recipe)
+                remaining={key: public_quantity(value, 'Remaining stock') for key, value in remaining.items()},
+                remainingByLocation=dict(local_remaining), recipes=by_recipe)
 
 
 def apply_action(data, action, as_of):
@@ -261,7 +343,7 @@ def apply_action(data, action, as_of):
     elif action['kind'] == 'release':
         policies.extend(dict(kind='release', lotUid=uid) for uid in action['lots'])
     elif action['kind'] == 'expedite':
-        arrival = (day(as_of) + timedelta(days=int(settings(data)['expediteLeadDays']))).isoformat()
+        arrival = shifted_day(as_of, int(settings(data)['expediteLeadDays']), 'Expedited arrival').isoformat()
         policies[:] = [p for p in policies if not (p['kind'] == 'expedite' and p['po'] == action['po'])]
         policies.append(dict(kind='expedite', po=action['po'], arrival=arrival))
     elif action['kind'] == 'resequence':
@@ -334,8 +416,7 @@ def plan(data, as_of, horizon=7, with_options=True):
         for row in rows:
             local_needs[(component, row.get('location', 'LOC-WARE-001'))] += row['componentNeed']
     blocked = {c: [r for r in rows if local_needs[(c, r.get('location', 'LOC-WARE-001'))]
-               > math.nextafter(a['remainingByLocation'].get(c, {}).get(
-                   r.get('location', 'LOC-WARE-001'), 0), math.inf)]
+               > a['remainingByLocation'].get(c, {}).get(r.get('location', 'LOC-WARE-001'), 0)]
                for c, rows in blocked.items()}
     blocked = {c: rows for c, rows in blocked.items() if rows}
     inbound = inbound_lots(data, start)
@@ -370,9 +451,12 @@ def plan(data, as_of, horizon=7, with_options=True):
     data['_optionCache'] = {}
     blockers = []
     for component, rows in sorted(blocked.items()):
+        locations = {r.get('location', 'LOC-WARE-001') for r in rows}
         held = [l for l in data['lots'] if l['component'] == component and l['quantity'] > l.get('reserved', 0)
+                and l.get('location', 'LOC-WARE-001') in locations
                 and any(is_held(l, start + timedelta(days=d), data) for d in range(horizon + 1))]
-        relevant_inbound = [r for r in data.get('inbound', []) if r['component'] == component and r['qty'] > 0]
+        relevant_inbound = [r for r in data.get('inbound', []) if r['component'] == component and r['qty'] > 0
+                            and r.get('location', 'LOC-WARE-001') in locations]
         reason = 'humidity-hold' if held else ('late-inbound' if relevant_inbound else 'component-shortage')
         affected = sorted({r['basket'] for r in rows})
         blocker = dict(issueUid=f'BR-BLK-{component}-{start:%Y%m%d}', status='open', type='shortage', reason=reason,

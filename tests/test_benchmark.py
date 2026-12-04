@@ -1,4 +1,6 @@
 """Exercise the bounded offline benchmark entrypoint and optional budget exits."""
+import importlib.util
+import itertools
 import json
 import os
 from pathlib import Path
@@ -8,6 +10,21 @@ import sys
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.parametrize('budget', ['--max-seconds', '--max-peak-mib'])
+def test_budget_comparison_preserves_measurement_precision(monkeypatch, capsys, budget):
+    spec = importlib.util.spec_from_file_location('offline_benchmark', ROOT / 'scripts/benchmark.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    ticks = itertools.cycle((0.0, 0.0000004))
+    monkeypatch.setattr(module.time, 'perf_counter', lambda: next(ticks))
+    monkeypatch.setattr(module.tracemalloc, 'get_traced_memory', lambda: (1, 1))
+    assert module.main(['--orders', '1', '--repeats', '1', '--skip-scenarios', budget, '0.0000001'])
+    payload = json.loads(capsys.readouterr().out)
+    assert len(payload['failures']) == 3
+    assert all(row['medianSeconds'] == pytest.approx(0.0000004) for row in payload['results'])
+    assert all(row['peakPythonMiB'] == 1 / 1024**2 for row in payload['results'])
 
 
 def benchmark(*options):
