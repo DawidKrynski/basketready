@@ -1,0 +1,322 @@
+{
+  "allocations": [],
+  "assumptions": {
+    "decisionMateriality": 0
+  },
+  "basketValues": {
+    "PROD001": 36,
+    "PROD002": 32,
+    "PROD003": 55
+  },
+  "bom": [
+    {
+      "alternate": false,
+      "basket": "PROD001",
+      "component": "PART003",
+      "qty": 2
+    },
+    {
+      "alternate": false,
+      "basket": "PROD001",
+      "component": "PART004",
+      "qty": 1
+    },
+    {
+      "alternate": false,
+      "basket": "PROD001",
+      "component": "PART006",
+      "qty": 1
+    },
+    {
+      "alternate": false,
+      "basket": "PROD001",
+      "component": "PART009",
+      "qty": 1
+    },
+    {
+      "alternate": false,
+      "basket": "PROD001",
+      "component": "PART016",
+      "qty": 1
+    },
+    {
+      "alternate": false,
+      "basket": "PROD002",
+      "component": "PART001",
+      "qty": 2
+    },
+    {
+      "alternate": false,
+      "basket": "PROD002",
+      "component": "PART002",
+      "qty": 1
+    },
+    {
+      "alternate": false,
+      "basket": "PROD002",
+      "component": "PART009",
+      "qty": 1
+    },
+    {
+      "alternate": false,
+      "basket": "PROD002",
+      "component": "PART016",
+      "qty": 1
+    },
+    {
+      "alternate": false,
+      "basket": "PROD003",
+      "component": "PART007",
+      "qty": 2
+    },
+    {
+      "alternate": false,
+      "basket": "PROD003",
+      "component": "PART008",
+      "qty": 3
+    },
+    {
+      "alternate": false,
+      "basket": "PROD003",
+      "component": "PART015",
+      "qty": 1
+    },
+    {
+      "alternate": false,
+      "basket": "PROD003",
+      "component": "PART002",
+      "qty": 1
+    },
+    {
+      "alternate": false,
+      "basket": "PROD003",
+      "component": "PART016",
+      "qty": 1
+    },
+    {
+      "alternate": true,
+      "basket": "PROD001",
+      "component": "PART006",
+      "qty": 1,
+      "substituteFor": "PART004"
+    }
+  ],
+  "demandHorizon": "2026-12-18",
+  "demo": {
+    "asOf": "2026-12-11",
+    "currency": "USD",
+    "expectedTotals": {
+      "basketsDue": 260,
+      "basketsPackableInHorizon": 160,
+      "basketsPackableNow": 160,
+      "valueAtRisk": 3600
+    },
+    "horizonDays": 7,
+    "id": "supplier-outage",
+    "judgeFocus": "Only 20 cookie baskets can use current gingerbread. Review the shortbread alternate, including label acceptance.",
+    "narrative": "A bakery production stoppage delays 100 gingerbread packs until December 22.",
+    "origin": "Invented orders, stock and disruptions; product names and primary recipes follow CrunchCo.",
+    "quantityUnit": "EACH",
+    "synthetic": true,
+    "title": "Supplier Outage"
+  },
+  "forecast": [],
+  "inbound": [
+    {
+      "component": "PART004",
+      "delay": 10,
+      "eta": "2026-12-12",
+      "lineId": "BAKERY-RESTART-LINE",
+      "location": "LOC-WARE-001",
+      "po": "BAKERY-RESTART-PO",
+      "qty": 100,
+      "supplier": "SUP-DEMO-BAKERY",
+      "uid": "BAKERY-RESTART",
+      "unitCost": 2
+    }
+  ],
+  "lots": [
+    {
+      "component": "PART001",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART001",
+      "quantity": 3000,
+      "reserved": 0,
+      "uid": "LOT-PART001",
+      "zone": "dry room"
+    },
+    {
+      "component": "PART002",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART002",
+      "quantity": 3000,
+      "reserved": 0,
+      "uid": "LOT-PART002",
+      "zone": "dry room"
+    },
+    {
+      "component": "PART003",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART003",
+      "quantity": 3000,
+      "reserved": 0,
+      "uid": "LOT-PART003",
+      "zone": "dry room"
+    },
+    {
+      "component": "PART004",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART004",
+      "quantity": 20,
+      "reserved": 0,
+      "uid": "LOT-PART004",
+      "zone": "dry room"
+    },
+    {
+      "component": "PART006",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART006",
+      "quantity": 3000,
+      "reserved": 0,
+      "uid": "LOT-PART006",
+      "zone": "dry room"
+    },
+    {
+      "component": "PART007",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART007",
+      "quantity": 3000,
+      "reserved": 0,
+      "uid": "LOT-PART007",
+      "zone": "dry room"
+    },
+    {
+      "component": "PART008",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART008",
+      "quantity": 3000,
+      "reserved": 0,
+      "uid": "LOT-PART008",
+      "zone": "dry room"
+    },
+    {
+      "component": "PART009",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART009",
+      "quantity": 3000,
+      "reserved": 0,
+      "uid": "LOT-PART009",
+      "zone": "dry room"
+    },
+    {
+      "component": "PART015",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART015",
+      "quantity": 3000,
+      "reserved": 0,
+      "uid": "LOT-PART015",
+      "zone": "dry room"
+    },
+    {
+      "component": "PART016",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART016",
+      "quantity": 3000,
+      "reserved": 0,
+      "uid": "LOT-PART016",
+      "zone": "dry room"
+    }
+  ],
+  "names": {
+    "PART001": "Candy Canes (12 ct)",
+    "PART002": "Peppermint Bark (8 oz)",
+    "PART003": "Butter Sugar Cookies (12 ct)",
+    "PART004": "Gingerbread Cookies (10 ct)",
+    "PART006": "Shortbread Tin",
+    "PART007": "Milk Chocolate Truffles (12 ct)",
+    "PART008": "Dark Chocolate Santas",
+    "PART009": "Hot Cocoa Mix (6 pk)",
+    "PART015": "Chocolate Covered Pretzels (8 oz)",
+    "PART016": "Gift Basket & Wrap Set",
+    "PROD001": "Classic Holiday Cookie Basket",
+    "PROD002": "Peppermint Lovers Basket",
+    "PROD003": "Chocolate Deluxe Basket"
+  },
+  "orders": [
+    {
+      "basket": "PROD001",
+      "customer": "Pine Street Stores",
+      "due": "2026-12-13",
+      "location": "LOC-WARE-001",
+      "orderId": "SO-DEMO-000001",
+      "orderValue": 4320,
+      "qty": 120,
+      "source": "orders",
+      "uid": "SOL-DEMO-000001",
+      "unitValue": 36
+    },
+    {
+      "basket": "PROD002",
+      "customer": "Lakeside Grocery",
+      "due": "2026-12-14",
+      "location": "LOC-WARE-001",
+      "orderId": "SO-DEMO-000002",
+      "orderValue": 2560,
+      "qty": 80,
+      "source": "orders",
+      "uid": "SOL-DEMO-000002",
+      "unitValue": 32
+    },
+    {
+      "basket": "PROD003",
+      "customer": "Harbour Foods",
+      "due": "2026-12-15",
+      "location": "LOC-WARE-001",
+      "orderId": "SO-DEMO-000003",
+      "orderValue": 3300,
+      "qty": 60,
+      "source": "orders",
+      "uid": "SOL-DEMO-000003",
+      "unitValue": 55
+    }
+  ],
+  "policies": [],
+  "snapshotDate": "2026-12-11",
+  "supplierNames": {
+    "SUP-DEMO-BAKERY": "Golden Oven Bakery",
+    "SUP-DEMO-CHOCOLATE": "Cocoa Ridge Chocolatiers",
+    "SUP-DEMO-WRAP": "Ribbon & Box Packaging"
+  },
+  "unitCosts": {
+    "PART001": 2,
+    "PART002": 2,
+    "PART003": 2,
+    "PART004": 2,
+    "PART006": 2,
+    "PART007": 2,
+    "PART008": 2,
+    "PART009": 2,
+    "PART015": 2,
+    "PART016": 2
+  }
+}

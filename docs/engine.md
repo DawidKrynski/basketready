@@ -1,5 +1,101 @@
 # The Monday model
 
+## Resilience and performance checks
+
+The current offline audit passes **408 Python tests** (160 before the changes)
+and **14 HTTP client tests**. The four [disruption demonstrations](judges-script.md#four-reproducible-disruption-demonstrations)
+are generated inputs with independently specified totals, not stored planner
+answers. Their JSON fixtures reproduce exactly from `basketready.demo.scenario`.
+
+Confirmed defects and corrections:
+
+| Trigger | Previous consequence | Current behavior |
+| --- | --- | --- |
+| Stock at another warehouse | Local shortage could disappear; component card included remote units | Allocation, shortage attribution and component cards respect order locations; `eligibleByLocation` exposes the split |
+| Alternate has a different quantity | Original recipe quantity was consumed | Alternate quantity is used and combined with an existing ingredient |
+| Duplicate receipt/order/forecast IDs | Dictionary entries could overwrite independent demand or stock | Duplicate and generated-ID collisions are rejected before allocation |
+| Negative reservation, shipment or disposition; NaN/Inf; overflow | Invented availability, non-JSON values or arithmetic exceptions | Invalid numeric source data is rejected, with HTTP 422 through both Python and REST adapters |
+| Tiny recipe quantity or binary fraction | Fixed epsilon could invent capacity or lose a whole basket | One representational-step capacity correction preserves `.3/.1 = 3` and never allocates from zero stock |
+| Conflicting policies or more than ten saved policies | Different precedence could share a version or load in the wrong order | Version includes policy sequence; persisted `P-N` records use numeric order |
+| Ended humidity hold or future allocation | Recovery stayed blocked or a required purchase could be reduced | Hold end date and effective allocation date are honored |
+| Simulation window cuts a forecast bucket | Orders after the window were removed before consuming forecast | The full bucket's orders consume forecast before clipping the simulation |
+| Zero-day horizon, invalid route/type or calendar overflow | Wrong horizon or unnecessary state access | Parameters are checked before planning and issue synchronization |
+| Truncated or stale plan/simulation cache | Partial data or exceptions could reach the caller | Required structure, metrics, version and simulation days are checked; invalid cache is rebuilt |
+| Successful HTTP response contains broken or non-object JSON | Empty data reached the screen | Client reports an explicit error and preserves conflict/validation statuses; uncertain POSTs are not retried automatically |
+
+Performance changes replace per-order scans of all lots with location/component
+pools and FEFO cursors. Forecast consumption uses indexed order dates and prefix
+sums, and expands only intersecting days. Dispositions are aggregated in one pass;
+simulation receipt costs use an index. Identical option actions share results
+within one plan only. The regression with ten blockers performs **3 rather than
+21** current-horizon allocations and returns the same complete result as an
+uncached run. No mutable cache is shared between plans.
+
+Run all checks without a database or browser:
+
+```bash
+python -m pytest -q tests
+node --experimental-strip-types web/tests/api.test.mjs
+python scripts/demo-scenarios.py --full
+python scripts/benchmark.py --orders 250 1000 2500 --repeats 3 --full-load
+```
+
+The stress suite checks each lot's quantity conservation, recipe completeness,
+reservation protection, shelf life, holds, receipt dates and warehouse isolation.
+Twenty seeded small warehouses are compared to an independent unit-at-a-time
+oracle. Three 1,000-order workloads, shuffled physical row order and three separate
+process hash seeds check repeatability. Complexity regressions count operations,
+not machine-dependent milliseconds. Decision tests cover completed/pending retries,
+busy locks, lock release after failure and rejection of a second pending decision.
+Those use substituted database objects, not concurrent live transactions.
+
+Observed Linux x86_64 / Python 3.13 measurements, seed 1729, one worker, one
+warm-up and median of three executions. Each full plan recalculates its options;
+these are not persisted-cache hits. The normal load uses ten components and
+eight lots per component. Forecast measurement separately uses one store/bucket
+per order to expose bucket-count scaling.
+
+| Orders | Allocation | Plan without options | Forecast expansion | Full plan with options | Full-plan peak Python memory |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 250 | 3.14 ms | 5.31 ms | 2.11 ms | 151.36 ms | 2.78 MiB |
+| 1,000 | 10.59 ms | 16.26 ms | 8.37 ms | 493.23 ms | 9.45 MiB |
+| 2,500 | 25.45 ms | 39.11 ms | 22.17 ms | 1,205.97 ms | 22.44 MiB |
+
+A same-interpreter comparison against the starting revision used 2,500 orders
+and 64 lots per component. Allocation fell from **88.54 to 28.51 ms** (3.11x),
+the plan without options from **108.08 to 47.07 ms** (2.30x), forecast expansion
+from **228.49 to 23.14 ms** (9.88x), and the full plan from **4,745.82 to
+1,357.19 ms** (3.50x). Packed volume and expanded demand matched. These are local
+observations, not latency guarantees or service-level measurements.
+
+The benchmark checks stable output hashes and unchanged inputs. It reports
+wall/CPU time and a separate `tracemalloc` peak, not process RSS. JSON goes to
+stdout. Optional `--max-seconds` and `--max-peak-mib` enforce explicit budgets
+with exit status 1; default tests do not fail on wall-clock variability. Load,
+repeats and lot count are bounded, and execution is serial. `--full-load` adds
+the expensive decision evaluation; without it, large cases omit options while
+the four small scenarios still cover full plans and both simulation policies.
+
+Changes are in `packplan.py`, `packdemand.py`, `packprojection.py` (allocation,
+forecast, economic decisions), `logic.py`, `packdata.py`, `runtime.py`,
+`packservice.py`, `simulation.py`, `BasketReady/API/REST.cls` (validation,
+normalization, replay and adapters), and `web/src/api.ts` plus regenerated
+`web/static` assets (client failures). New inputs and tooling are `demo.py`,
+`data/scenarios/`, `scripts/demo-scenarios.py`, `scripts/benchmark.py`, five
+dedicated Python test files and `web/tests/api.test.mjs`. CI runs the client
+checks alongside the Python suite.
+
+Not measured here: installed IRIS compilation, real HTTP throughput, database
+lock contention, native workflow completion, browser rendering or production
+latency. Full offline plans exclude native humidity issue integration and SQL.
+The 2,500-order full evaluation exceeds one second; it does not establish the
+separate warm-cache API target. The static bundle was refreshed with locally
+available Vite 8.3.2 and environment-file loading disabled; the pinned dependency
+versions were not changed. Browser acceptance and a build with the pinned
+toolchain remain integration checks.
+
+## Operational rules
+
 Snapshot: **2026-12-11**. Default plan: **2026-12-14**. Both come from
 `BasketReady.Clock`; `asOf` changes only the requested plan. The plan covers today
 plus seven days; the headline week contains seven dates. Waste, buying and the

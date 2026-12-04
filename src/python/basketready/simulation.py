@@ -3,15 +3,15 @@ from collections import defaultdict
 from copy import deepcopy
 from datetime import timedelta
 from .logic import day
-from .packplan import plan, allocate, apply_action, inbound_lots, money, settings
+from .packplan import plan, allocate, apply_action, inbound_lots, money, settings, validate_quantities
 
 
 def simulate(baseline, start, end, policy):
     start, end = day(start), day(end)
     if policy not in ('none','recommended') or start > end or (end-start).days > 90:
         raise ValueError('policy must be none or recommended and range must be ordered, at most 91 days')
+    validate_quantities(baseline)
     data = deepcopy(baseline)
-    data['orders'] = [r for r in data['orders'] if r.get('due') and day(r['due']) <= end and r['qty'] > 0]
     from .packdemand import expand
     from .packprojection import projection, waste_decisions, buying_decisions
     data['orders'] = expand(data, start, end)
@@ -88,10 +88,11 @@ def simulate(baseline, start, end, policy):
         # Materialize expected receipts once; their quantity cannot be replayed tomorrow.
         arrivals = inbound_lots(data, stamp)
         arrived = {r['uid'][3:] for r in arrivals if day(r['arrival']) <= stamp}
+        inbound_by_uid = {r['uid']: r for r in data['inbound']}
         for lot in arrivals:
             if lot['uid'][3:] in arrived:
                 lot['holds'] = []
-                original_inbound = next(r for r in data['inbound'] if r['uid'] == lot['uid'][3:])
+                original_inbound = inbound_by_uid[lot['uid'][3:]]
                 daily_economic['poCash'] += lot['quantity'] * original_inbound.get('unitCost', data.get('unitCosts', {}).get(lot['component'], 0))
                 data['lots'].append(lot)
         data['inbound'] = [r for r in data['inbound'] if r['uid'] not in arrived]
@@ -109,10 +110,10 @@ def simulate(baseline, start, end, policy):
             if r['day'] == stamp.isoformat():
                 used[r['lotUid']] += r['qty']
         for lot in data['lots']:
-            lot['quantity'] -= used[lot['uid']]
+            lot['quantity'] = max(0, lot['quantity'] - used[lot['uid']])
         by_line = {r['uid']:r for r in data['orders']}
         for e in events:
-            by_line[e['lineId']]['qty'] -= e['baskets']
+            by_line[e['lineId']]['qty'] = max(0, by_line[e['lineId']]['qty'] - e['baskets'])
         row = dict(date=stamp.isoformat(), basketsPacked=sum(e['baskets'] for e in events),
                    ordersShippedOnTime=0, ordersLate=0, valueShippedOnTime=0, valueLost=0)
         for oid, lines in order_lines.items():

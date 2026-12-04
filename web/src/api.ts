@@ -1,9 +1,11 @@
 export class ApiError extends Error {
+  public status: number;
   constructor(
-    public status: number,
+    status: number,
     message: string,
   ) {
     super(message);
+    this.status = status;
   }
 }
 export async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -21,12 +23,24 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   });
   if (response.ok && !response.headers.get("content-type")?.includes("application/json"))
     throw new ApiError(401, "Your session has ended. Sign in again.");
-  const json = await response.json().catch(() => ({}));
+  let json: unknown;
+  try {
+    json = await response.json();
+  } catch {
+    if (response.ok)
+      throw new ApiError(502, "The server returned incomplete data. Reload the current plan.");
+  }
+  const object = json !== null && typeof json === "object" && !Array.isArray(json)
+    ? json as Record<string, unknown> : undefined;
   if (!response.ok)
     throw new ApiError(
       response.status,
-      json.message || json.error || `Request failed (${response.status})`,
+      (typeof object?.message === "string" && object.message) ||
+      (typeof object?.error === "string" && object.error) ||
+      `Request failed (${response.status})`,
     );
+  if (!object)
+    throw new ApiError(502, "The server returned an invalid response. Reload the current plan.");
   return json as T;
 }
 export const escape = (value: unknown) =>

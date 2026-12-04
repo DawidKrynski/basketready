@@ -8,6 +8,7 @@
     "dev:fixtures": "vite --mode fixtures --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "test": "playwright test",
+    "test:api": "node --experimental-strip-types --test tests/api.test.mjs",
     "test:live": "node tests/live.mjs"
   },
   "devDependencies": {

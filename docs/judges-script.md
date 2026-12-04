@@ -115,3 +115,70 @@ shortfall, value-at-risk and simulation number; contract examples are placeholde
 Supplier rates and booked revenue should stay stable if source orders and
 shipments stay unchanged. Do not present them as verified after a data change
 without rerunning the smoke suite.
+
+
+## Four reproducible disruption demonstrations
+
+These are **synthetic input snapshots**, separate from the installed CrunchCo
+inventory. Product names and primary recipes match the supplied catalogue;
+orders, customers, quantities, prices and disruptions are invented. The optional
+shortbread substitution is a demonstration assumption requiring label and
+customer acceptance. All quantities are EACH and all amounts are USD.
+The business date is fixed at December 11, 2026, with an inclusive seven-day
+lookahead ending December 18. No system date or network fetch changes the result.
+
+Print the four calculated summaries, or inspect a specific input and its choices:
+
+```bash
+python scripts/demo-scenarios.py
+python scripts/demo-scenarios.py --scenario supplier-outage --full
+python scripts/demo-scenarios.py --scenario stockouts --input
+```
+
+The command computes results using the same Python allocation engine as the
+application and checks independently specified totals. It prints JSON only;
+it does not load a database, reserve inventory or apply a decision. `--full`
+includes calculated public choices. The raw fixture files can be reviewed in
+[data/scenarios](../data/scenarios); `scenario(name)` regenerates them exactly.
+These checks validate the engine offline, not an installed IRIS or browser flow.
+
+| Scenario | Baskets due | Ready now | Packable by Dec 18 | Unfilled basket value |
+| --- | ---: | ---: | ---: | ---: |
+| `holiday-peak` | 960 | 700 | 960 | USD 0 |
+| `supplier-outage` | 260 | 160 | 160 | USD 3,600 |
+| `demand-spike` | 500 | 320 | 320 | USD 9,900 |
+| `stockouts` | 260 | 30 | 30 | USD 9,100 |
+
+"Packable by Dec 18" is horizon capacity, not a promise that every requested
+shipping date is met. "Unfilled basket value" is the engine's partial basket
+shortfall value, not recognized revenue, waste cost or whole-order late value.
+Do not add those economic measures together.
+
+1. **Holiday peak:** twelve store orders need 960 baskets. Of 720 local wrap
+   sets, 20 are reserved; the other 700 can be used immediately. A receipt of
+   260 on December 14 removes the horizon shortfall. Show that neither reserved
+   units nor an early use of the receipt contribute to the pick list.
+2. **Supplier outage:** 100 gingerbread packs are delayed ten days from December
+   12 to December 22. Only 20 of the 120 cookie baskets can use current stock.
+   The approved-shortbread scenario recovers 100 baskets and USD 3,600 of
+   unfilled basket value. Its recipe needs two shortbread tins per cookie basket
+   because the original recipe already contains one. Expediting is a request
+   requiring supplier confirmation, not evidence that the outage has ended.
+3. **Demand spike:** a corporate promotion raises chocolate orders from the
+   forecast 60 to 300. Those orders consume the forecast, so total demand is
+   500, not 560. Current truffles cover 120 chocolate baskets. Advancing the
+   outstanding 360 truffle boxes from December 20 recovers another 180 baskets
+   and USD 9,900 within the horizon, with an explicit expedite cost.
+4. **Stockouts:** the ledger includes 600 expired wrap sets, 400 at the excluded
+   day-21 boundary, 200 without expiry, 70 on humidity hold, 300 at another site,
+   and 20 reserved. Only 30 are usable locally. Inspection and release can add
+   70, reaching 100 baskets; it cannot silently transfer the remote 300 or make
+   expired stock eligible. Review the shortage even when global stock is high.
+
+`tests/test_demo_scenarios.py` checks the table, exact fixture regeneration,
+recipe and catalogue references, physical supply conservation, forecast
+consumption, receipt dates and the counterfactual choice quantities above.
+For larger offline cases, `basketready.demo.stress_snapshot(orders=1000,
+lots_per_component=8, seed=1729)` produces repeatable fragmented stock, holds,
+reservations, overdue orders, receipts and a small net forecast. It uses a local
+random stream and does not change the process's shared random state.

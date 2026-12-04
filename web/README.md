@@ -155,6 +155,20 @@ links still require identifiers absent from the current API; none are invented.
 
 ## Verification and screenshots
 
+The HTTP client boundary tests need no browser, dependencies or running server:
+
+```sh
+node --experimental-strip-types web/tests/api.test.mjs
+```
+
+Run that command from the repository root, or `npm run test:api` from `web/`.
+It checks malformed and non-object JSON, expired sessions, 409 conflicts, 422
+source-data errors, 503 failures and exactly one submission after a network error.
+Malformed successful responses fail visibly instead of becoming empty plans.
+The offline bundle refresh used cached Vite 8.3.2 with environment-file loading
+disabled; dependency pins remain unchanged. No browser acceptance was performed
+for this refresh.
+
 From `web/`:
 
 ```sh

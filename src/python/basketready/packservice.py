@@ -1,7 +1,8 @@
 """Application API, native issues, and transactional workflow decisions."""
 from copy import deepcopy
-from datetime import date
+from datetime import date, timedelta
 import json
+import math
 from .runtime import today, query
 from .packdata import snapshot
 from .packplan import plan, public_plan
@@ -9,14 +10,81 @@ from .packprojection import enrich
 from .packpresentation import display, decision_page
 
 
+def matches_cache(value, schema):
+    """Check required cache fields before exposing a persisted projection."""
+    if isinstance(schema, dict):
+        return isinstance(value, dict) and all(key in value and matches_cache(value[key], rule)
+                                               for key, rule in schema.items())
+    if isinstance(schema, list):
+        return isinstance(value, list) and all(matches_cache(row, schema[0]) for row in value)
+    if schema == (int, float):
+        try:
+            return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+        except OverflowError:
+            return False
+    return isinstance(value, schema)
+
+
+def valid_plan_cache(value, fingerprint, as_of, horizon):
+    number = (int, float)
+    schema = dict(asOf=str, planDate=str, snapshotDate=str, horizonDays=int, planVersion=str,
+        totals={key: number for key in ('ordersDue', 'ordersPackable', 'basketsDue', 'basketsPackableNow',
+                                      'basketsPackableInHorizon', 'valueDue', 'valueAtRisk')},
+        baskets=[dict(productId=str, name=str, basketsDue=number, packableNow=number,
+                      packableInHorizon=number, shortfall=number, valueAtRisk=number, components=list)],
+        blockers=[dict(issueUid=str, type=str, status=str, title=str, componentId=str,
+            affectedBaskets=[str], affectedOrders=number, valueAtRisk=number, rootCause=str, impact=str,
+            affectedOrderList=list, options=[dict(option=str, name=str, description=str,
+                costImpact=number, savedValue=number, recommended=bool, _action=dict(kind=str))])],
+        decisionCounts={key: number for key in ('shortage', 'waste', 'buying', 'humidity', 'total')},
+        headline={key: number for key in ('packReadyToday', 'basketsDueThisWeek', 'wasteValue',
+                                        'wasteUnits', 'unneededPoValue', 'valueAtRisk')},
+        demand=dict(openOrders=number, forecastGross=number, forecastConsumed=number, forecastNet=number,
+                    total=number, horizonEnd=str, throughHorizon=dict),
+        waste=dict(lots=list, units=number, value=number),
+        _allocation=dict(orders=[dict(uid=str, orderId=str, basket=str, qty=number, unitValue=number, due=str)],
+            now=dict, packed=dict, stock=dict, lots=list, recipes=dict, remaining=dict, remainingByLocation=dict,
+            events=[dict(lineId=str, baskets=number, day=str)],
+            picks=[dict(lotUid=str, lotNumber=str, componentId=str, qty=number, zone=str,
+                basketProductId=str, salesOrderId=str, salesOrderLineId=str, day=str, inbound=bool)]))
+    if not matches_cache(value, schema):
+        return False
+    allocation = value['_allocation']
+    return (value['planVersion'] == fingerprint and value['asOf'] == as_of
+            and value['planDate'] == as_of and value['horizonDays'] == horizon
+            and all(matches_cache(allocation['packed'].get(row['uid']), number)
+                    and matches_cache(allocation['now'].get(row['uid']), number)
+                    for row in allocation['orders']))
+
+
+def valid_simulation_cache(value, start, end, policy):
+    number = (int, float)
+    metrics = {key: number for key in ('basketsPacked', 'ordersShippedOnTime', 'ordersLate',
+        'valueShippedOnTime', 'valueLost', 'wasteValue', 'wasteUnits', 'poCash', 'poCashSaved',
+        'poCashDeferred', 'recoveryValue', 'dispositionCostValue')}
+    if not matches_cache(value, dict(snapshotDate=str, planDate=str, policy=str,
+        days=[dict(metrics, date=str)], totals=dict(metrics, decisionCost=number, netValue=number))):
+        return False
+    expected = [(date.fromisoformat(start) + timedelta(days=i)).isoformat()
+                for i in range((date.fromisoformat(end) - date.fromisoformat(start)).days + 1)]
+    return value['planDate'] == start and value['policy'] == policy and [row['date'] for row in value['days']] == expected
+
+
 def evaluated(data, as_of, horizon, with_options=True):
-    from .packplan import version
+    from .packplan import version, validate_quantities, recipes, settings
+    # A cached projection never makes invalid current source data acceptable.
+    validate_quantities(data)
+    recipes(data)
+    settings(data)
     key = 'plan-' + str(as_of) + '-' + str(horizon)
     fingerprint = version(data, as_of, horizon)
     cached = query('SELECT payload FROM BasketReady_Data.Scenario WHERE uid=?', key) if with_options else []
     if cached:
-        previous = json.loads(cached[0][0])
-        if previous['planVersion'] == fingerprint:
+        try:
+            previous = json.loads(cached[0][0])
+        except (ValueError, TypeError):
+            previous = None
+        if valid_plan_cache(previous, fingerprint, str(as_of), horizon):
             previous['decisions'] = previous['blockers']
             return previous
     result = with_humidity(data, plan(data, as_of, horizon, with_options))
@@ -32,14 +100,16 @@ class APIError(Exception):
 
 
 def parameters(as_of, horizon):
-    as_of = as_of or today()
+    as_of = today() if as_of in (None, '') else as_of
+    horizon = 7 if horizon in (None, '') else horizon
     try:
         if date.fromisoformat(as_of).isoformat() != as_of:
             raise ValueError()
-        n = int(horizon or 7)
-        if str(n) != str(horizon or 7) or not 0 <= n <= 31:
+        n = int(horizon)
+        if str(n) != str(horizon) or not 0 <= n <= 31:
             raise ValueError()
-    except (TypeError, ValueError):
+        date.fromisoformat(as_of) + timedelta(days=n)
+    except (TypeError, ValueError, OverflowError):
         raise APIError(400, 'invalid-parameters', 'asOf must be YYYY-MM-DD; horizonDays an integer from 0 to 31')
     return as_of, n
 
@@ -111,8 +181,14 @@ def pick_list(data, result):
 
 def dispatch(endpoint, uid='', as_of='', horizon='7', component='', body='', start='', end='', policy='none', decision_type='', offset='0', limit='10'):
     try:
+        if endpoint not in ('plan', 'decisions', 'blocker', 'graph', 'picks', 'decide', 'simulate'):
+            raise APIError(404, 'not-found', 'Unknown endpoint')
         as_of, horizon = parameters(as_of, horizon)
+        if endpoint == 'graph' and not component and not uid:
+            raise APIError(400, 'invalid-parameters', 'componentId or issueUid is required')
         if endpoint == 'decisions':
+            if decision_type and decision_type not in ('shortage', 'waste', 'buying', 'humidity'):
+                raise APIError(400, 'invalid-type', 'type must be shortage, waste, buying or humidity')
             try:
                 if str(int(offset)) != str(offset) or str(int(limit)) != str(limit) or int(offset) < 0 or not 1 <= int(limit) <= 100:
                     raise ValueError()
@@ -127,11 +203,11 @@ def dispatch(endpoint, uid='', as_of='', horizon='7', component='', body='', sta
                     raise ValueError()
                 if start < '2026-12-14' or end > '2027-01-31':
                     raise ValueError()
+                if policy not in ('none', 'recommended') or start > end:
+                    raise ValueError()
                 stored = query("SELECT payload FROM BasketReady_Data.Scenario WHERE uid='initial'")
                 if not stored:
                     raise APIError(503, 'baseline-not-ready', 'Simulation baseline has not been installed')
-                if policy not in ('none', 'recommended') or start > end:
-                    raise ValueError()
             except (ValueError, TypeError):
                 raise APIError(400, 'invalid-parameters', 'Simulation requires 2026-12-14 <= from <= to <= 2027-01-31 and policy none or recommended')
             return 200, display(simulation_result(json.loads(stored[0][0]), start, end, policy))
@@ -149,8 +225,6 @@ def dispatch(endpoint, uid='', as_of='', horizon='7', component='', body='', sta
         if endpoint == 'plan':
             return 200, public_plan(result)
         if endpoint == 'decisions':
-            if decision_type and decision_type not in ('shortage', 'waste', 'buying', 'humidity'):
-                raise APIError(400, 'invalid-type', 'type must be shortage, waste, buying or humidity')
             return 200, decision_page(result, decision_type, offset, limit)
         if endpoint == 'blocker':
             found = next((b for b in result['blockers'] if b['issueUid'] == uid), None)
@@ -158,26 +232,33 @@ def dispatch(endpoint, uid='', as_of='', horizon='7', component='', body='', sta
                 raise APIError(404, 'not-found', 'No current blocker with this issue uid')
             return 200, clean_blocker(found)
         if endpoint == 'graph':
-            if not component and not uid:
-                raise APIError(400, 'invalid-parameters', 'componentId or issueUid is required')
             return 200, graph(data, result, component, uid)
         if endpoint == 'picks':
             return 200, display(pick_list(data, result))
         raise APIError(404, 'not-found', 'Unknown endpoint')
     except APIError as exc:
         return exc.status, exc.body
+    except ValueError:
+        return 422, dict(error='invalid-planning-data', message='Planning data is invalid; correct the source records before retrying')
 
 
 
 def simulation_result(baseline, start, end, policy):
     from .simulation import simulate
-    from .packplan import version
+    from .packplan import version, validate_quantities, recipes, settings
+    validate_quantities(baseline)
+    recipes(baseline)
+    settings(baseline)
     key = 'simulation-' + policy + '-' + start + '-' + end
     fingerprint = version(baseline, start, (date.fromisoformat(end)-date.fromisoformat(start)).days)
     rows = query('SELECT payload FROM BasketReady_Data.Scenario WHERE uid=?', key)
     if rows:
-        cached = json.loads(rows[0][0])
-        if cached['inputVersion'] == fingerprint:
+        try:
+            cached = json.loads(rows[0][0])
+        except (ValueError, TypeError):
+            cached = None
+        if (isinstance(cached, dict) and cached.get('inputVersion') == fingerprint
+                and valid_simulation_cache(cached.get('result'), start, end, policy)):
             return cached['result']
     result = simulate(baseline, start, end, policy)
     save('BasketReady.Data.Scenario', key, payload=json.dumps(dict(inputVersion=fingerprint, result=result)))
@@ -585,7 +666,8 @@ def apply_decision(uid, option_number, analysis_id=''):
 
 
 def number_or_zero(value):
-    return float(value or 0)
+    from .packdata import number
+    return number(value)
 
 
 def persist_operational_action(uid, action, data, as_of):

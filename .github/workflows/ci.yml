@@ -18,5 +18,7 @@ jobs:
           node-version: '22'
       - name: Pure logic and loader tests
         run: uvx pytest -q tests
+      - name: HTTP client boundary tests
+        run: npm run test:api --prefix web
       - name: Shell and Markdown style
         run: bash scripts/lint.sh

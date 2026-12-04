@@ -6,7 +6,7 @@ from hashlib import sha256
 import math
 from .logic import day
 from .packdemand import expand, split
-from .packplan import allocate, apply_action, inbound_lots, exclusion, settings, recipes, money
+from .packplan import allocate, apply_action, inbound_lots, exclusion, is_held, settings, recipes, money, validate_quantities
 
 
 def projection(data, start, end):
@@ -76,8 +76,7 @@ def waste_decisions(data, start, end, baseline, with_options=True, only_componen
             recovered = max(0, units - sum(r['units'] for r in priority['lots'] if r['componentId'] == component and not r['inbound']))
             # Already expired or humidity-held food is never valued as a sale or donation.
             eligible = [r for r in lots if not r['expired'] and not next(
-                (any(day(h['from']) <= day(start) for h in l.get('holds', [])) and
-                 not any(p['kind'] == 'release' and p['lotUid'] == l['uid'] for p in data.get('policies', []))
+                (is_held(l, day(start), data)
                  for l in data['lots'] if l['uid'] == r['lotUid']), False)]
             # Preserve potential demand after an inspection or another shortage remedy.
             def movable(rows):
@@ -112,12 +111,14 @@ def waste_decisions(data, start, end, baseline, with_options=True, only_componen
 
 def component_cover(data, start, end, protect_releasable=False):
     """Potential demand per ingredient, even while another ingredient is missing."""
+    validate_quantities(data)
     start, end = day(start), day(end)
     requirements = defaultdict(lambda: defaultdict(float))
     by_recipe = recipes(data)
     committed = defaultdict(float)
     for row in data.get('allocations', []):
-        committed[row['lineId']] += row['baskets']
+        if day(row['day']) <= start:
+            committed[row['lineId']] += row['baskets']
     for row in expand(data, start, end):
         stamp = start if protect_releasable and row.get('source') != 'forecast' else max(start, day(row['due']))
         for component, per in by_recipe.get(row['basket'], []):

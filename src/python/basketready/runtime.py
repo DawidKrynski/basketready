@@ -67,24 +67,28 @@ def late(uid):
 def lots(item, as_of=None, min_days=21, location=None, next_only=False):
     if not item:
         return 400, {"message": "item is required"}
-    if not query("SELECT uid FROM SC_Data.Product WHERE uid=?", item):
-        return 400, {"message": f"Unknown item: {item}"}
     try:
-        supplied_date = as_of or today()
+        supplied_date = today() if as_of in (None, '') else as_of
         as_of = date.fromisoformat(supplied_date).isoformat()
         if supplied_date != as_of:
             raise ValueError("Expected ISO calendar date")
-        min_days = int(min_days)
-        if not 0 <= min_days <= 3650:
+        parsed_days = int(min_days)
+        if str(parsed_days) != str(min_days) or not 0 <= parsed_days <= 3650:
             raise ValueError()
+        min_days = parsed_days
     except (ValueError, TypeError, OverflowError):
         return 400, {"message": "asOf must be YYYY-MM-DD and minDays an integer between 0 and 3650"}
+    if not query("SELECT uid FROM SC_Data.Product WHERE uid=?", item):
+        return 400, {"message": f"Unknown item: {item}"}
     if location and not query("SELECT uid FROM SC_Data.Location WHERE uid=?", location):
         return 400, {"message": f"Unknown location: {location}"}
     rows = [dict(zip(("uid", "lotNumber", "locationId", "quantity", "reserved", "expirationDate"), row))
             for row in query("""SELECT uid,lotNumber,siteLocationId,quantity,quantityReserved,expirationDate
                                 FROM SC_Data.ProductInventory WHERE productId=?""", item)]
-    entries = lot_list(rows, item, as_of, min_days, location)
+    try:
+        entries = lot_list(rows, item, as_of, min_days, location)
+    except ValueError:
+        return 422, {"message": "Inventory data is invalid; correct the source records before retrying"}
     body = {"item": item, "asOf": as_of, "minDays": min_days}
     if not next_only:
         return 200, dict(body, lots=entries)
