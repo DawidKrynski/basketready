@@ -1,6 +1,6 @@
 """Business rules independent of the IRIS runtime."""
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 import math
 
 
@@ -29,7 +29,21 @@ def lot_list(rows, item, as_of, min_days=21, location=None):
     for row in rows:
         if location and row["locationId"] != location:
             continue
-        available = Decimal(str(row["quantity"] or 0)) - Decimal(str(row.get("reserved") or 0))
+        try:
+            quantity = Decimal(str(row["quantity"] if row["quantity"] not in (None, "") else 0))
+            reserved = Decimal(str(row.get("reserved") if row.get("reserved") not in (None, "") else 0))
+            if not quantity.is_finite() or not reserved.is_finite() or quantity < 0 or reserved < 0:
+                raise ValueError("Inventory quantities and reservations must be finite and nonnegative")
+            for value in (quantity, reserved):
+                serialized = float(value)
+                if not math.isfinite(serialized) or (value != 0 and serialized == 0):
+                    raise ValueError("Inventory quantity exceeds the supported numeric range")
+            available = max(Decimal(0), quantity - reserved)
+            serialized = float(available)
+            if not math.isfinite(serialized) or (quantity > reserved and serialized == 0):
+                raise ValueError("Available inventory quantity exceeds the supported numeric range")
+        except InvalidOperation as exc:
+            raise ValueError("Inventory quantities and reservations must be numeric") from exc
         expires = day(row["expirationDate"]) if row["expirationDate"] else None
         days_left = (expires - as_of).days if expires else None
         reason = ("no available quantity" if available <= 0 else
@@ -74,7 +88,7 @@ def normalize_weather(payload, location, source=None):
 
 
 def humidity_days(rows, threshold=70):
-    if not 0 <= threshold <= 100:
+    if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not 0 <= threshold <= 100:
         raise ValueError("Threshold must be between 0 and 100")
     groups = {}
     for row in rows:

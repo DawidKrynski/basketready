@@ -121,7 +121,7 @@ def test_release_cannot_restore_disposed_or_undated_stock(warehouse):
 
     assert status == 404 and body['lot'] is None
     assert body['skipped'] == [dict(uid='DISPOSED', expirationDate='2027-02-01',
-                                   reason='no available quantity'),
+                                   reason='no available quantity after recorded dispositions'),
                                dict(uid='UNDATED', expirationDate=None,
                                     reason='unknown expiration date')]
     assert not any('FROM BasketReady_Data.Policy' in sql for sql, _ in warehouse['calls'])

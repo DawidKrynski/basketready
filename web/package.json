@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "test": "playwright test",
     "test:unit": "node --experimental-strip-types --test --test-isolation=none --test-concurrency=1 tests/*.test.mjs",
+    "test:api": "node --experimental-strip-types --test --test-isolation=none --test-concurrency=1 tests/api.test.mjs",
     "test:live": "node tests/live.mjs"
   },
   "devDependencies": {

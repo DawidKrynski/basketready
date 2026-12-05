@@ -331,7 +331,7 @@ def test_filtered_inventory_limits_every_auxiliary_query_to_the_product(monkeypa
         lots = packdata.inventory('C')
         assert len(calls) == 6
         assert all(args == ('C',) for _, args, _ in calls)
-        assert [len(rows) for _, _, rows in calls] == [2, 1, 1, 1, 1, 1]
+        assert [len(rows) for _, _, rows in calls] == [2, 2, 1, 1, 1, 1]
         assert [lot['uid'] for lot in lots] == ['L1', 'L2']
         assert lots[0]['quantity'] == 7
         assert lots[0]['holds'] == [{'from': '2026-12-11', 'issueUid': 'I1'}]

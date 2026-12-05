@@ -1,0 +1,423 @@
+{
+  "allocations": [],
+  "assumptions": {
+    "decisionMateriality": 0
+  },
+  "basketValues": {
+    "PROD001": 36,
+    "PROD002": 32,
+    "PROD003": 55
+  },
+  "bom": [
+    {
+      "alternate": false,
+      "basket": "PROD001",
+      "component": "PART003",
+      "qty": 2
+    },
+    {
+      "alternate": false,
+      "basket": "PROD001",
+      "component": "PART004",
+      "qty": 1
+    },
+    {
+      "alternate": false,
+      "basket": "PROD001",
+      "component": "PART006",
+      "qty": 1
+    },
+    {
+      "alternate": false,
+      "basket": "PROD001",
+      "component": "PART009",
+      "qty": 1
+    },
+    {
+      "alternate": false,
+      "basket": "PROD001",
+      "component": "PART016",
+      "qty": 1
+    },
+    {
+      "alternate": false,
+      "basket": "PROD002",
+      "component": "PART001",
+      "qty": 2
+    },
+    {
+      "alternate": false,
+      "basket": "PROD002",
+      "component": "PART002",
+      "qty": 1
+    },
+    {
+      "alternate": false,
+      "basket": "PROD002",
+      "component": "PART009",
+      "qty": 1
+    },
+    {
+      "alternate": false,
+      "basket": "PROD002",
+      "component": "PART016",
+      "qty": 1
+    },
+    {
+      "alternate": false,
+      "basket": "PROD003",
+      "component": "PART007",
+      "qty": 2
+    },
+    {
+      "alternate": false,
+      "basket": "PROD003",
+      "component": "PART008",
+      "qty": 3
+    },
+    {
+      "alternate": false,
+      "basket": "PROD003",
+      "component": "PART015",
+      "qty": 1
+    },
+    {
+      "alternate": false,
+      "basket": "PROD003",
+      "component": "PART002",
+      "qty": 1
+    },
+    {
+      "alternate": false,
+      "basket": "PROD003",
+      "component": "PART016",
+      "qty": 1
+    }
+  ],
+  "demandHorizon": "2026-12-18",
+  "demo": {
+    "asOf": "2026-12-11",
+    "currency": "USD",
+    "expectedTotals": {
+      "basketsDue": 960,
+      "basketsPackableInHorizon": 960,
+      "basketsPackableNow": 700,
+      "valueAtRisk": 0
+    },
+    "horizonDays": 7,
+    "id": "holiday-peak",
+    "judgeFocus": "Compare immediate readiness with the 260 wrap sets arriving December 14; reserved units stay untouched.",
+    "narrative": "Twelve store orders total 960 holiday baskets; packaging limits immediate packing to 700.",
+    "origin": "Invented orders, stock and disruptions; product names and primary recipes follow CrunchCo.",
+    "quantityUnit": "EACH",
+    "synthetic": true,
+    "title": "Holiday Peak"
+  },
+  "forecast": [],
+  "inbound": [
+    {
+      "component": "PART016",
+      "delay": 0,
+      "eta": "2026-12-14",
+      "lineId": "WRAP-DEC14-LINE",
+      "location": "LOC-WARE-001",
+      "po": "WRAP-DEC14-PO",
+      "qty": 260,
+      "supplier": "SUP-DEMO-WRAP",
+      "uid": "WRAP-DEC14",
+      "unitCost": 2
+    }
+  ],
+  "lots": [
+    {
+      "component": "PART001",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART001",
+      "quantity": 3000,
+      "reserved": 0,
+      "uid": "LOT-PART001",
+      "zone": "dry room"
+    },
+    {
+      "component": "PART002",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART002",
+      "quantity": 3000,
+      "reserved": 0,
+      "uid": "LOT-PART002",
+      "zone": "dry room"
+    },
+    {
+      "component": "PART003",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART003",
+      "quantity": 3000,
+      "reserved": 0,
+      "uid": "LOT-PART003",
+      "zone": "dry room"
+    },
+    {
+      "component": "PART004",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART004",
+      "quantity": 3000,
+      "reserved": 0,
+      "uid": "LOT-PART004",
+      "zone": "dry room"
+    },
+    {
+      "component": "PART006",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART006",
+      "quantity": 3000,
+      "reserved": 0,
+      "uid": "LOT-PART006",
+      "zone": "dry room"
+    },
+    {
+      "component": "PART007",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART007",
+      "quantity": 3000,
+      "reserved": 0,
+      "uid": "LOT-PART007",
+      "zone": "dry room"
+    },
+    {
+      "component": "PART008",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART008",
+      "quantity": 3000,
+      "reserved": 0,
+      "uid": "LOT-PART008",
+      "zone": "dry room"
+    },
+    {
+      "component": "PART009",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART009",
+      "quantity": 3000,
+      "reserved": 0,
+      "uid": "LOT-PART009",
+      "zone": "dry room"
+    },
+    {
+      "component": "PART015",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART015",
+      "quantity": 3000,
+      "reserved": 0,
+      "uid": "LOT-PART015",
+      "zone": "dry room"
+    },
+    {
+      "component": "PART016",
+      "expiry": "2027-03-01",
+      "holds": [],
+      "location": "LOC-WARE-001",
+      "lotNumber": "LOT-PART016",
+      "quantity": 720,
+      "reserved": 20,
+      "uid": "LOT-PART016",
+      "zone": "dry room"
+    }
+  ],
+  "names": {
+    "PART001": "Candy Canes (12 ct)",
+    "PART002": "Peppermint Bark (8 oz)",
+    "PART003": "Butter Sugar Cookies (12 ct)",
+    "PART004": "Gingerbread Cookies (10 ct)",
+    "PART006": "Shortbread Tin",
+    "PART007": "Milk Chocolate Truffles (12 ct)",
+    "PART008": "Dark Chocolate Santas",
+    "PART009": "Hot Cocoa Mix (6 pk)",
+    "PART015": "Chocolate Covered Pretzels (8 oz)",
+    "PART016": "Gift Basket & Wrap Set",
+    "PROD001": "Classic Holiday Cookie Basket",
+    "PROD002": "Peppermint Lovers Basket",
+    "PROD003": "Chocolate Deluxe Basket"
+  },
+  "orders": [
+    {
+      "basket": "PROD001",
+      "customer": "Northside Market",
+      "due": "2026-12-11",
+      "location": "LOC-WARE-001",
+      "orderId": "SO-DEMO-000000",
+      "orderValue": 2880,
+      "qty": 80,
+      "source": "orders",
+      "uid": "SOL-DEMO-000000",
+      "unitValue": 36
+    },
+    {
+      "basket": "PROD001",
+      "customer": "Pine Street Stores",
+      "due": "2026-12-12",
+      "location": "LOC-WARE-001",
+      "orderId": "SO-DEMO-000001",
+      "orderValue": 2880,
+      "qty": 80,
+      "source": "orders",
+      "uid": "SOL-DEMO-000001",
+      "unitValue": 36
+    },
+    {
+      "basket": "PROD001",
+      "customer": "Lakeside Grocery",
+      "due": "2026-12-13",
+      "location": "LOC-WARE-001",
+      "orderId": "SO-DEMO-000002",
+      "orderValue": 2880,
+      "qty": 80,
+      "source": "orders",
+      "uid": "SOL-DEMO-000002",
+      "unitValue": 36
+    },
+    {
+      "basket": "PROD001",
+      "customer": "Harbour Foods",
+      "due": "2026-12-14",
+      "location": "LOC-WARE-001",
+      "orderId": "SO-DEMO-000003",
+      "orderValue": 2880,
+      "qty": 80,
+      "source": "orders",
+      "uid": "SOL-DEMO-000003",
+      "unitValue": 36
+    },
+    {
+      "basket": "PROD001",
+      "customer": "Northside Market",
+      "due": "2026-12-15",
+      "location": "LOC-WARE-001",
+      "orderId": "SO-DEMO-000004",
+      "orderValue": 2880,
+      "qty": 80,
+      "source": "orders",
+      "uid": "SOL-DEMO-000004",
+      "unitValue": 36
+    },
+    {
+      "basket": "PROD001",
+      "customer": "Pine Street Stores",
+      "due": "2026-12-16",
+      "location": "LOC-WARE-001",
+      "orderId": "SO-DEMO-000005",
+      "orderValue": 2880,
+      "qty": 80,
+      "source": "orders",
+      "uid": "SOL-DEMO-000005",
+      "unitValue": 36
+    },
+    {
+      "basket": "PROD002",
+      "customer": "Lakeside Grocery",
+      "due": "2026-12-17",
+      "location": "LOC-WARE-001",
+      "orderId": "SO-DEMO-000006",
+      "orderValue": 2560,
+      "qty": 80,
+      "source": "orders",
+      "uid": "SOL-DEMO-000006",
+      "unitValue": 32
+    },
+    {
+      "basket": "PROD002",
+      "customer": "Harbour Foods",
+      "due": "2026-12-18",
+      "location": "LOC-WARE-001",
+      "orderId": "SO-DEMO-000007",
+      "orderValue": 2560,
+      "qty": 80,
+      "source": "orders",
+      "uid": "SOL-DEMO-000007",
+      "unitValue": 32
+    },
+    {
+      "basket": "PROD002",
+      "customer": "Northside Market",
+      "due": "2026-12-11",
+      "location": "LOC-WARE-001",
+      "orderId": "SO-DEMO-000008",
+      "orderValue": 2560,
+      "qty": 80,
+      "source": "orders",
+      "uid": "SOL-DEMO-000008",
+      "unitValue": 32
+    },
+    {
+      "basket": "PROD003",
+      "customer": "Pine Street Stores",
+      "due": "2026-12-12",
+      "location": "LOC-WARE-001",
+      "orderId": "SO-DEMO-000009",
+      "orderValue": 4400,
+      "qty": 80,
+      "source": "orders",
+      "uid": "SOL-DEMO-000009",
+      "unitValue": 55
+    },
+    {
+      "basket": "PROD003",
+      "customer": "Lakeside Grocery",
+      "due": "2026-12-13",
+      "location": "LOC-WARE-001",
+      "orderId": "SO-DEMO-000010",
+      "orderValue": 4400,
+      "qty": 80,
+      "source": "orders",
+      "uid": "SOL-DEMO-000010",
+      "unitValue": 55
+    },
+    {
+      "basket": "PROD003",
+      "customer": "Harbour Foods",
+      "due": "2026-12-14",
+      "location": "LOC-WARE-001",
+      "orderId": "SO-DEMO-000011",
+      "orderValue": 4400,
+      "qty": 80,
+      "source": "orders",
+      "uid": "SOL-DEMO-000011",
+      "unitValue": 55
+    }
+  ],
+  "policies": [],
+  "snapshotDate": "2026-12-11",
+  "supplierNames": {
+    "SUP-DEMO-BAKERY": "Golden Oven Bakery",
+    "SUP-DEMO-CHOCOLATE": "Cocoa Ridge Chocolatiers",
+    "SUP-DEMO-WRAP": "Ribbon & Box Packaging"
+  },
+  "unitCosts": {
+    "PART001": 2,
+    "PART002": 2,
+    "PART003": 2,
+    "PART004": 2,
+    "PART006": 2,
+    "PART007": 2,
+    "PART008": 2,
+    "PART009": 2,
+    "PART015": 2,
+    "PART016": 2
+  }
+}

@@ -162,6 +162,20 @@ links still require identifiers absent from the current API; none are invented.
 
 ## Verification and screenshots
 
+The HTTP client boundary tests need no browser, dependencies or running server:
+
+```sh
+node --experimental-strip-types web/tests/api.test.mjs
+```
+
+Run that command from the repository root, or `npm run test:api` from `web/`.
+It checks malformed and non-object JSON, expired sessions, 409 conflicts, 422
+source-data errors, 503 failures and exactly one submission after a network error.
+Malformed successful responses fail visibly instead of becoming empty plans.
+The merged bundle was rebuilt with the lockfile versions, including Vite 7.3.8
+and TypeScript 5.9.3. Only the assets referenced by `static/index.html` remain.
+The sandbox denied the local fixture server, so browser acceptance was not rerun.
+
 From `web/`:
 
 ```sh
@@ -171,7 +185,7 @@ npm test
 BR_BASE_URL=http://127.0.0.1:52785 npm run test:live
 ```
 
-`npm run test:unit` runs 22 decision-state tests with Node's built-in runner,
+`npm run test:unit` runs 39 HTTP client and decision-state tests with Node's built-in runner,
 one worker, and no browser or server. It covers stale views, uncertain writes,
 refresh failures, overlapping reads/writes, changed versions, invalid versions
 and late responses. The
@@ -196,7 +210,7 @@ state after the accepted recovery decision, including zero open blockers.
 `npm test` writes only to `screenshots/fixtures/`, including the four upcoming
 decision types. Fixture screenshots cannot overwrite live captures.
 
-Verified in this worktree:
+Historical UI verification before the engine/resilience integration:
 
 - Build: TypeScript and Vite pass; no extra production dependencies.
 - `uvx pytest -q tests`: **96 passed**.

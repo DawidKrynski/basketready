@@ -67,37 +67,45 @@ def late(uid):
 def lots(item, as_of=None, min_days=21, location=None, next_only=False):
     if not item:
         return 400, {"message": "item is required"}
-    if not query("SELECT uid FROM SC_Data.Product WHERE uid=?", item):
-        return 400, {"message": f"Unknown item: {item}"}
     try:
-        supplied_date = as_of or today()
+        supplied_date = today() if as_of in (None, '') else as_of
         as_of = date.fromisoformat(supplied_date).isoformat()
         if supplied_date != as_of:
             raise ValueError("Expected ISO calendar date")
-        min_days = int(min_days)
-        if not 0 <= min_days <= 3650:
+        parsed_days = int(min_days)
+        if str(parsed_days) != str(min_days) or not 0 <= parsed_days <= 3650:
             raise ValueError()
+        min_days = parsed_days
     except (ValueError, TypeError, OverflowError):
         return 400, {"message": "asOf must be YYYY-MM-DD and minDays an integer between 0 and 3650"}
+    if not query("SELECT uid FROM SC_Data.Product WHERE uid=?", item):
+        return 400, {"message": f"Unknown item: {item}"}
     if location and not query("SELECT uid FROM SC_Data.Location WHERE uid=?", location):
         return 400, {"message": f"Unknown location: {location}"}
     from .packdata import inventory
-    from .packplan import is_held
+    from .packplan import is_held, validate_policies
     import json
-    stock = inventory(item)
-    rows = [dict(uid=lot['uid'], lotNumber=lot['lotNumber'], locationId=lot['location'],
-                 quantity=lot['quantity'], reserved=lot['reserved'], expirationDate=lot['expiry'])
-            for lot in stock]
-    entries = lot_list(rows, item, as_of, min_days, location)
-    eligible = [entry for entry in entries if entry['eligible']]
-    if eligible:
-        policies = [json.loads(row[0]) for row in query('SELECT payload FROM BasketReady_Data.Policy')]
-        releases = {p['lotUid'] for p in policies if p['kind'] == 'release'}
+    try:
+        stock = inventory(item)
+        rows = [dict(uid=lot['uid'], lotNumber=lot['lotNumber'], locationId=lot['location'],
+                     quantity=lot['quantity'], reserved=lot['reserved'], expirationDate=lot['expiry'])
+                for lot in stock]
+        entries = lot_list(rows, item, as_of, min_days, location)
         by_uid = {lot['uid']: lot for lot in stock}
-        stamp = day(as_of)
-        for entry in eligible:
-            if is_held(by_uid[entry['uid']], stamp, {}, releases=releases):
-                entry.update(eligible=False, reason='humidity hold')
+        for entry in entries:
+            if entry['available'] <= 0 and by_uid[entry['uid']]['dispositionQuantity'] > 0:
+                entry['reason'] = 'no available quantity after recorded dispositions'
+        eligible = [entry for entry in entries if entry['eligible']]
+        if eligible:
+            policies = [json.loads(row[0]) for row in query('SELECT payload FROM BasketReady_Data.Policy')]
+            validate_policies(policies)
+            releases = {p['lotUid'] for p in policies if p['kind'] == 'release'}
+            stamp = day(as_of)
+            for entry in eligible:
+                if is_held(by_uid[entry['uid']], stamp, {}, releases=releases):
+                    entry.update(eligible=False, reason='humidity hold')
+    except ValueError:
+        return 422, {"message": "Inventory data is invalid; correct the source records before retrying"}
     body = {"item": item, "asOf": as_of, "minDays": min_days}
     if not next_only:
         return 200, dict(body, lots=entries)

@@ -42,6 +42,7 @@ ClassMethod Lots(nextOnly As %Boolean = 0) As %Status
         set result=##class(%DynamicObject).%FromJSON(..LotJSON($get(%request.Data("item",1)),$get(%request.Data("asOf",1)),$get(%request.Data("minDays",1),21),$get(%request.Data("location",1)),nextOnly))
         if result.status=400 { set %response.Status="400 Bad Request" }
         if result.status=404 { set %response.Status="404 Not Found" }
+        if result.status=422 { set %response.Status="422 Unprocessable Entity" }
         write result.body.%ToJSON()
     } catch ex {
         set %response.Status="500 Internal Server Error"
@@ -62,7 +63,7 @@ ClassMethod LotJSON(item As %String, asOf As %String, minDays As %String, locati
     from basketready.runtime import lots
     status, body = lots(item, asOf or None, minDays, location or None, bool(nextOnly))
     if status >= 400:
-        body.setdefault('error', 'not-found' if status == 404 else 'invalid-parameters')
+        body.setdefault('error', 'not-found' if status == 404 else 'invalid-inventory-data' if status == 422 else 'invalid-parameters')
     body.update(snapshotDate=str(iris.cls('BasketReady.Clock').SnapshotISO()), planDate=body.get('asOf', asOf or str(iris.cls('BasketReady.Clock').ISO())))
     from basketready.packpresentation import display
     return json.dumps({"status": status, "body": display(body)})
@@ -125,7 +126,7 @@ ClassMethod Pack(endpoint As %String, uid As %String = "") As %Status
         set body=""
         if endpoint="decide" { set body=%request.Content.Read(8192) }
         set result=##class(%DynamicObject).%FromJSON(..PackJSON(endpoint,uid,$get(%request.Data("asOf",1)),$get(%request.Data("horizonDays",1),7),$get(%request.Data("componentId",1)),body,$get(%request.Data("from",1)),$get(%request.Data("to",1)),$get(%request.Data("policy",1),"none"),$get(%request.Data("type",1)),$get(%request.Data("offset",1),"0"),$get(%request.Data("limit",1),"10")))
-        if result.status'=200 { set %response.Status=result.status_" "_$select(result.status=400:"Bad Request",result.status=404:"Not Found",result.status=409:"Conflict",result.status=503:"Service Unavailable",1:"Error") }
+        if result.status'=200 { set %response.Status=result.status_" "_$select(result.status=400:"Bad Request",result.status=404:"Not Found",result.status=409:"Conflict",result.status=422:"Unprocessable Entity",result.status=503:"Service Unavailable",1:"Error") }
         write result.body.%ToJSON()
     } catch ex {
         set %response.Status="500 Internal Server Error"

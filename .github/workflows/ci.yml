@@ -12,7 +12,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: astral-sh/setup-uv@v6
+      - name: Install Python test runner
+        run: python -m pip install uv
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -27,5 +28,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npm run test:unit
           npm run build
+      - name: HTTP client boundary tests
+        run: npm run test:api --prefix web
       - name: Shell and Markdown style
         run: bash scripts/lint.sh

@@ -70,6 +70,12 @@ Contract examples and synthetic UI fixtures are not measured business outcomes.
 The [contest audit](KONKURS_AUDIT.md) records the current engineering changes,
 regression evidence and runtime verification limits.
 
+Four reproducible [offline disruption scenarios](docs/judges-script.md#four-reproducible-disruption-demonstrations)
+cover the holiday peak, supplier outage, demand spike and stockouts. Run
+`python scripts/demo-scenarios.py` for calculated results or add `--full` for
+decision options. Inputs live in [data/scenarios](data/scenarios); they are
+explicitly synthetic and do not modify an installed database.
+
 | Contest task | Feature | Where in SCO | File |
 | --- | --- | --- | --- |
 | 1. Supplier performance | Delivered shipment-line on-time rate by supplier | BRSupplierDelivery cube, BR_SupplierOnTime Business KPI | [SupplierDelivery.cls](src/cls/BasketReady/Cube/SupplierDelivery.cls) |
@@ -178,6 +184,8 @@ Business KPI warning bands and the weather ingest threshold are separate setting
 uvx pytest -q tests
 cd web && npm ci && npm run test:unit && npm run build
 cd ..
+node --experimental-strip-types web/tests/api.test.mjs
+python scripts/benchmark.py
 bash scripts/lint.sh
 BR_BASE_URL=http://127.0.0.1:52773 bash tests/smoke.sh
 ```
@@ -188,6 +196,12 @@ and complete one humidity workflow. They change demo state. Set
 `BR_VERIFY_LIVE=1` for a strict network fetch that forbids replay fallback.
 [Online demo recipe](docs/online-demo.md) covers Caddy authentication and resets;
 no public demo has been deployed by this change.
+
+The [offline resilience checks](docs/engine.md#resilience-and-performance-checks)
+include a unit-at-a-time reference allocator, stock conservation, deterministic
+process replay and explicit performance budgets. `scripts/benchmark.py --full-load`
+also measures full decision evaluation at each requested order count. All
+benchmark cases run serially; no database, browser or network is required.
 
 ## Bonus table
 

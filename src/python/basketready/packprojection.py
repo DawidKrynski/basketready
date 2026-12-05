@@ -6,17 +6,19 @@ from hashlib import sha256
 import math
 from .logic import day
 from .packdemand import expand, split
-from .packplan import allocate, apply_action, inbound_lots, exclusion, settings, recipes, money
+from .packplan import allocate, apply_action, inbound_lots, exclusion, is_held, settings, recipes, money, validate_quantities, shifted_day
 
 
 def projection(data, start, end):
     start, end = day(start), day(end)
+    if end < start:
+        raise ValueError('Projection end must not precede its start')
     a = allocate(dict(data, dailyProjection=True), start, max(0, (end-start).days))
     waste = []
     for lot in a['lots']:
         if not lot.get('expiry'):
             continue
-        unusable = day(lot['expiry']) - timedelta(days=21)
+        unusable = shifted_day(lot['expiry'], -21, 'Inventory eligibility date')
         remaining = a['stock'][lot['uid']]
         if remaining > 1e-8 and unusable <= end:
             cost = data.get('unitCosts', {}).get(lot['component'])
@@ -76,8 +78,7 @@ def waste_decisions(data, start, end, baseline, with_options=True, only_componen
             recovered = max(0, units - sum(r['units'] for r in priority['lots'] if r['componentId'] == component and not r['inbound']))
             # Already expired or humidity-held food is never valued as a sale or donation.
             eligible = [r for r in lots if not r['expired'] and not next(
-                (any(day(h['from']) <= day(start) for h in l.get('holds', [])) and
-                 not any(p['kind'] == 'release' and p['lotUid'] == l['uid'] for p in data.get('policies', []))
+                (is_held(l, day(start), data)
                  for l in data['lots'] if l['uid'] == r['lotUid']), False)]
             # Preserve potential demand after an inspection or another shortage remedy.
             def movable(rows):
@@ -112,12 +113,16 @@ def waste_decisions(data, start, end, baseline, with_options=True, only_componen
 
 def component_cover(data, start, end, protect_releasable=False):
     """Potential demand per ingredient, even while another ingredient is missing."""
+    validate_quantities(data)
     start, end = day(start), day(end)
+    if end < start:
+        raise ValueError('Demand horizon end must not precede its start')
     requirements = defaultdict(lambda: defaultdict(float))
     by_recipe = recipes(data)
     committed = defaultdict(float)
     for row in data.get('allocations', []):
-        committed[row['lineId']] += row['baskets']
+        if day(row['day']) <= start:
+            committed[row['lineId']] += row['baskets']
     for row in expand(data, start, end):
         stamp = start if protect_releasable and row.get('source') != 'forecast' else max(start, day(row['due']))
         for component, per in by_recipe.get(row['basket'], []):
@@ -163,8 +168,8 @@ def buying_decisions(data, start, end, with_options=True):
             purchaseOrderId=lot['po'], receiptId=original['uid'], lineId=lot['lineId'],
             componentId=lot['component'], quantity=qty, needed=need, unneeded=excess,
             unitCost=cost, unneededValue=money(excess*cost), arrival=lot['arrival'],
-            neededDate=str(first_use.get(lot['uid'], end + timedelta(days=1))),
-            futureWasteAvoided=money(excess*cost) if day(lot['expiry'])-timedelta(days=21) <= end else 0))
+            neededDate=str(first_use[lot['uid']] if lot['uid'] in first_use else shifted_day(end, 1, 'Deferred arrival')),
+            futureWasteAvoided=money(excess*cost) if shifted_day(lot['expiry'], -21, 'Inbound eligibility date') <= end else 0))
     reviewed = {p.get('group') for p in data.get('policies', []) if p['kind'] == 'buy-reviewed'}
     result = []
     for (supplier, component), lines in sorted(groups.items()):
@@ -243,7 +248,7 @@ def enrich(data, result, with_options=True):
     at_risk = sum(sum(r['qty']*r['unitValue'] for r in rows) for rows in by_order.values()
                   if any(on_time[r['uid']] + 1e-8 < r['qty'] for r in rows))
     result['headline'] = dict(packReadyToday=result['totals']['basketsPackableNow'],
-        basketsDueThisWeek=split(data, start, start + timedelta(days=6))['total'],
+        basketsDueThisWeek=split(data, start, shifted_day(start, 6, 'Weekly demand horizon'))['total'],
         wasteValue=money(sum(r['value'] or 0 for r in on_hand)), wasteUnits=sum(r['units'] for r in on_hand),
         unneededPoValue=money(sum(b['unneededValue'] for b in buying)), valueAtRisk=money(at_risk))
     return result
