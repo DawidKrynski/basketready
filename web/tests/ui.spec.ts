@@ -193,11 +193,35 @@ test('uncertain writes and failed stale refresh cannot be submitted twice', asyn
   await page.getByRole('button', { name: 'Close blocker panel' }).click();
   await page.unroute('**/decide?*');
   await page.locator('[data-blocker]').first().click();
+  await expect(page.locator('[data-decide="A"]')).toBeDisabled();
+  await expect(page.locator('#decision-status')).toContainText('refresh the plan');
+  expect(posts).toBe(1);
+  await page.getByRole('button', { name: 'Close blocker panel' }).click();
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeEnabled();
+  await page.locator('[data-blocker]').first().click();
   await expect(page.locator('[data-decide="A"]')).toBeEnabled();
   await page.route('**/pack-plan', route => route.fulfill({ status: 503, json: { message: 'Inventory refresh unavailable' } }));
   await page.locator('[data-decide="A"]').click();
   await expect(page.locator('#decision-status')).toContainText('could not be reloaded');
   await expect(page.locator('[data-decide="A"]')).toBeDisabled();
+});
+
+test('a failed manual refresh keeps the old plan read-only until recovery', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.basket-card')).toHaveCount(8);
+  await page.route('**/pack-plan', route => route.fulfill({ status: 503, json: { message: 'Inventory refresh unavailable' } }));
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.locator('#notice')).toContainText('last loaded version');
+  await page.locator('[data-blocker]').first().click();
+  await expect(page.locator('[data-decide="A"]')).toBeDisabled();
+  await expect(page.locator('#decision-status')).toContainText('refresh the plan');
+  await page.getByRole('button', { name: 'Close blocker panel' }).click();
+  await page.unroute('**/pack-plan');
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeEnabled();
+  await page.locator('[data-blocker]').first().click();
+  await expect(page.locator('[data-decide="A"]')).toBeEnabled();
 });
 
 test('fixture replay is idempotent and pick quantities follow the new plan', async ({ request }) => {

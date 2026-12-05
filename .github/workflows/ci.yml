@@ -18,5 +18,14 @@ jobs:
           node-version: '22'
       - name: Pure logic and loader tests
         run: uvx pytest -q tests
+      - name: Web unit tests and production bundle
+        working-directory: web
+        env:
+          GOMAXPROCS: '1'
+          UV_THREADPOOL_SIZE: '1'
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run test:unit
+          npm run build
       - name: Shell and Markdown style
         run: bash scripts/lint.sh

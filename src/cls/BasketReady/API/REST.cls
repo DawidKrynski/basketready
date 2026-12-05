@@ -57,28 +57,10 @@ ClassMethod LotJSON(item As %String, asOf As %String, minDays As %String, locati
     if app_path not in sys.path:
         sys.path.insert(0, app_path)
     import json
+    from basketready.packbootstrap import reload_changed
+    reload_changed()
     from basketready.runtime import lots
-    status, body = lots(item, asOf or None, minDays, location or None, False)
-    if status == 200:
-        from basketready.runtime import query
-        removed = dict(query('SELECT lotUid,SUM(quantity) FROM SC_Data.PackDisposition GROUP BY lotUid'))
-        for row in body['lots']:
-            row['available'] = max(0, row['available'] - float(removed.get(row['uid'], 0)))
-            if row['available'] <= 0:
-                row['eligible'] = False
-                row['reason'] = 'no available quantity after recorded dispositions'
-        if nextOnly:
-            rows = body.pop('lots')
-            selected = next((r for r in rows if r['eligible']), None)
-            skipped = []
-            for row in rows:
-                if row is selected:
-                    break
-                skipped.append({k: row[k] for k in ('uid', 'expirationDate', 'reason')})
-            body.update(lot={k:v for k,v in selected.items() if k not in ('eligible', 'reason')} if selected else None, skipped=skipped)
-            if selected is None:
-                status = 404
-                body['message'] = 'No eligible lot with sufficient shelf life and available quantity'
+    status, body = lots(item, asOf or None, minDays, location or None, bool(nextOnly))
     if status >= 400:
         body.setdefault('error', 'not-found' if status == 404 else 'invalid-parameters')
     body.update(snapshotDate=str(iris.cls('BasketReady.Clock').SnapshotISO()), planDate=body.get('asOf', asOf or str(iris.cls('BasketReady.Clock').ISO())))

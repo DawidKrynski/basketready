@@ -81,10 +81,23 @@ def lots(item, as_of=None, min_days=21, location=None, next_only=False):
         return 400, {"message": "asOf must be YYYY-MM-DD and minDays an integer between 0 and 3650"}
     if location and not query("SELECT uid FROM SC_Data.Location WHERE uid=?", location):
         return 400, {"message": f"Unknown location: {location}"}
-    rows = [dict(zip(("uid", "lotNumber", "locationId", "quantity", "reserved", "expirationDate"), row))
-            for row in query("""SELECT uid,lotNumber,siteLocationId,quantity,quantityReserved,expirationDate
-                                FROM SC_Data.ProductInventory WHERE productId=?""", item)]
+    from .packdata import inventory
+    from .packplan import is_held
+    import json
+    stock = inventory(item)
+    rows = [dict(uid=lot['uid'], lotNumber=lot['lotNumber'], locationId=lot['location'],
+                 quantity=lot['quantity'], reserved=lot['reserved'], expirationDate=lot['expiry'])
+            for lot in stock]
     entries = lot_list(rows, item, as_of, min_days, location)
+    eligible = [entry for entry in entries if entry['eligible']]
+    if eligible:
+        policies = [json.loads(row[0]) for row in query('SELECT payload FROM BasketReady_Data.Policy')]
+        releases = {p['lotUid'] for p in policies if p['kind'] == 'release'}
+        by_uid = {lot['uid']: lot for lot in stock}
+        stamp = day(as_of)
+        for entry in eligible:
+            if is_held(by_uid[entry['uid']], stamp, {}, releases=releases):
+                entry.update(eligible=False, reason='humidity hold')
     body = {"item": item, "asOf": as_of, "minDays": min_days}
     if not next_only:
         return 200, dict(body, lots=entries)

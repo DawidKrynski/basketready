@@ -1,4 +1,4 @@
-# The Monday model
+# Monday planning rules
 
 Snapshot: **2026-12-11**. Default plan: **2026-12-14**. Both come from
 `BasketReady.Clock`; `asOf` changes only the requested plan. The plan covers today
@@ -12,6 +12,10 @@ recipe atomically. Real baskets and physical actions use whole quantities;
 forecast stays fractional internally and never creates reservations. API counts
 are nearest integers; documented `expected*` companions preserve expectations.
 Money is rounded to cents only at the presentation/economic boundary.
+Approved alternates use the replacement BOM's units per basket, including when
+multiple requirements merge into one component. Shortages, release candidates,
+receipts and explanatory graphs are scoped to the warehouses with unmet demand;
+remote stock is not a transfer and cannot hide a local shortage.
 
 Shelf life must exceed 21 days on the packing date; exactly 21, missing expiry
 and humidity holds are excluded. Receipt date is ETA plus rounded-up mean positive
@@ -19,6 +23,12 @@ supplier delay, clamped to today for overdue receipts. Expected receipts are
 planning supply, never physical picks. Missing inbound shelf life is assumed to
 be **90 days from receipt**. Lot cost is quantity-weighted PO-line value across
 historical and open purchases; basket sales value comes from sales lines.
+The next-lot API and planner share the same inventory projection: reservations
+and recorded dispositions reduce available stock once; active humidity holds
+exclude ambient sensitive stock until inspection/release. Future holds are not
+retroactive, and stock already in a dry room is protected.
+Missing component sensitivity is conservatively treated as sensitive until
+explicitly classified.
 
 Daily waste projection carries unfilled demand forward and records stock unused
 when it crosses the 21-day boundary. Waste actions also protect ingredient demand
@@ -40,7 +50,11 @@ C records review of the group. No cancellation fee is assumed. Cash saved is not
 profit; potential future expiry savings are not added to it.
 
 Shortages solved by the same expedited PO become one decision with alternatives
-and benefit evaluated once for the shared plan. Expedite costs **$75/PO plus
+and benefit evaluated once for the shared plan. Its exposure is the union of
+affected sales lines, independent of the top-50 detail limit. Graphs preserve
+component-to-warehouse relationships and include every related component and
+receipt line, without adding unrelated orders from another warehouse.
+Expedite costs **$75/PO plus
 $0.15/unit**, with **one-day** lead time; alternate approval costs **$0.10/unit**;
 inspection costs **$0.02/unit**. A recommendation must preserve the full horizon
 basket count. Volume-reducing alternatives have an explicit trade-off and require
@@ -73,3 +87,8 @@ count once; only complete real orders earn on-time sales. Its
 `netValue = on-time sales + recovery - action costs - expiry loss - disposed cost`
 is a scenario comparison, not accounting profit. Cash savings stay separate.
 There are no labor limits, transfers, partial-order revenue or post-January demand.
+For a shortened simulation window, later real orders still consume the forecast
+of their product/location bucket. All open lines of a due real order are required
+for completion, including lines beyond the window. An incomplete due order is
+reported as late at the window end with its full remaining sales value; orders
+entirely after the window are excluded.

@@ -150,6 +150,13 @@ Other uncertain failures require review/refresh before retrying. A decision
 removed from the refreshed plan gets a completed panel rather than a 404 error.
 Graph failure never hides available options.
 
+After any uncertain write or failed plan refresh, the previous plan remains
+read-only, including after closing and reopening a decision. A successful new
+plan read is required to enable writes again. A detail read alone cannot restore
+permission. Requests awaiting the same refresh wait for its actual result;
+responses from an older refresh cannot authorize a newer decision. After a
+write, any earlier read finishes before a new inventory request is made.
+
 Native BI, SQL and Visual Trace links remain available. Exact issue/trace deep
 links still require identifiers absent from the current API; none are invented.
 
@@ -159,9 +166,17 @@ From `web/`:
 
 ```sh
 npm run build
+npm run test:unit
 npm test
 BR_BASE_URL=http://127.0.0.1:52785 npm run test:live
 ```
+
+`npm run test:unit` runs 22 decision-state tests with Node's built-in runner,
+one worker, and no browser or server. It covers stale views, uncertain writes,
+refresh failures, overlapping reads/writes, changed versions, invalid versions
+and late responses. The
+browser regressions also cover reopening an uncertain decision and recovering
+after a failed manual refresh; these browser checks are separate from unit tests.
 
 `BR_CHROMIUM` may select an existing Chromium binary. Live tests use the local
 demo account above, or `BR_SCO_USERNAME` / `BR_SCO_PASSWORD` from the environment.

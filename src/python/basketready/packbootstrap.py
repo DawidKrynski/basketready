@@ -3,7 +3,7 @@ import importlib
 from pathlib import Path
 import sys
 
-_MODULES = ('packpresentation', 'packdemand', 'packplan', 'packdata', 'packprojection', 'simulation', 'packservice')
+_MODULES = ('runtime', 'packpresentation', 'packdemand', 'packplan', 'packdata', 'packprojection', 'simulation', 'packservice')
 _signature = None
 
 

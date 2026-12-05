@@ -49,6 +49,9 @@ alias for one compatibility version.
   Unknown expiry and humidity holds exclude supply. Shared FEFO is atomic across
   each basket recipe. Risk-adjusted inbound on or before D counts as planning
   availability; expected receipts do not appear on the physical pick list.
+  Approved alternates use their native replacement quantities. Component
+  explanations include `locationIds`; only stock at the relevant warehouses
+  contributes to availability and shortage explanations.
 - `planVersion` hashes every planning input, including forecast, weighted purchase
   costs, native decision effects, reservations and context. Default plans are
   precomputed by refresh; a new context can require a cold calculation.
@@ -76,12 +79,16 @@ Shortage options expose `horizonBasketChange`; negative-volume choices have a
 `tradeOff` and are never automatically recommended. These values are estimates under [the model assumptions](engine.md).
 
 - Shortage: component Issue `BR-BLK-<component>-<YYYYMMDD>`; reason is
-  `component-shortage`, `late-inbound` or `humidity-hold`. When components share a
+  `component-shortage`, `late-inbound` or `humidity-hold`. `locationIds` identifies
+  the warehouses with unmet component demand. When components share a
   recommended expedite, one `BR-SHT-<PO prefix>-<YYYYMMDD>` PurchaseOrder Issue
   carries `relatedComponentIds` and the union of distinct alternatives. Its benefit
-  is evaluated once, not summed from component decisions.
+  is evaluated once, not summed from component decisions. `componentLocations`
+  retains each component's affected warehouses. Exposure and order counts use
+  distinct sales lines before the top-50 detail limit; detail rows include `lineId`
+  so separate lines of the same product and order remain distinct.
 - Humidity: reused native daily humidity Issue, two choices, optional
-  `relatedComponentIds`. Inspection/release affects exposed lots.
+  `relatedComponentIds` and `componentLocations`. Inspection/release affects exposed lots.
 - Waste: Product Issue `BR-WST-<component>-<YYYYMMDD>`, with `units`, `lots[]`.
   A prioritizes this week's baskets (`recoveredUnits`); B short-dated promotion;
   C donation; D write-off. B/C/D include `movedUnits`, persist native
@@ -119,12 +126,17 @@ Native workflow may return 409 `workflow-not-ready` or `decision-in-progress`.
 
 - `GET /lots`, `GET /lots/next`: `item` required; `asOf`, `location`, `minDays`
   optional (default 21, exclusive). Subtract reservations and native dispositions.
+  Uses the planner's stock projection and excludes active humidity holds;
+  dry-room stock and inspected/released lots remain subject to shelf-life checks.
   No eligible next lot returns 404 with `lot:null`, `skipped`, `error`, `message`.
 - `GET /summary`: six native KPIs and `humidityExposure`; optional `asOf` must
   equal the configured plan date. Invalid or unsupported dates return 400.
 - `GET /pick-list`: `asOf`; `{snapshotDate,planDate,lines,planVersion}`. Physical
   real-order picks only, ordered by zone/component; includes existing reservations.
 - `GET /graph`: `componentId` or `issueUid`; `{nodes,edges,valueAtRisk}` plus dates.
+  Component lookup includes every component of a merged decision; an explicit
+  `issueUid` takes precedence. Component and basket node values use their own
+  affected lines, while shipment quantities sum all relevant receipt lines.
   Shortages show shipment/component/basket/order/value; waste/buying show exposure.
   Native issue/session deep links are not fabricated; use UID in the SCO portal.
 - `GET /simulate`: `from` defaults to plan date, `to` to 2027-01-31,
@@ -133,7 +145,12 @@ Native workflow may return 409 `workflow-not-ready` or `decision-in-progress`.
   `ordersShippedOnTime`, `ordersLate`, `valueShippedOnTime`, `valueLost`, `wasteValue`,
   `wasteUnits`, `poCash`, `poCashSaved`, `poCashDeferred`, `recoveryValue`,
   `dispositionCostValue`. Totals add `decisionCost`, `netValue`. Receipts count once;
-  only real complete orders count as shipments. Both policies use the same frozen
+  only real complete orders count as shipments. Later orders still consume their
+  product/location forecast bucket before the simulation window is selected.
+  A due order requires every open line for completion, including lines after
+  `to`; incomplete due orders count as late at `to`, with full remaining order
+  value in `valueLost`. Orders wholly after `to` are excluded from shipment totals.
+  Both policies use the same frozen
   initial snapshot. Setup precomputes both default policies; their cached results
   follow the baseline input hash. A custom range requires a cold calculation.
   Daily money is rounded; sum may differ from totals by cents. Display counts

@@ -2,7 +2,7 @@
 from collections import defaultdict
 from datetime import timedelta
 import json
-from .logic import day, delivery
+from .logic import day, delivery, sensitive
 from .runtime import query
 
 
@@ -12,6 +12,50 @@ def records(sql, fields, *args):
 
 def number(value):
     return float(value or 0)
+
+
+def inventory(item=None):
+    """One stock projection for planning and the next-lot API; source rows stay intact."""
+    sql = '''SELECT uid,productId,quantity,quantityReserved,expirationDate,lotNumber,siteLocationId
+             FROM SC_Data.ProductInventory'''
+    args = (item,) if item is not None else ()
+    lots = records(sql + (' WHERE productId=?' if args else ''),
+                   'uid component quantity reserved expiry lotNumber location', *args)
+    if not lots:
+        return []
+    zones = dict(query('''SELECT z.lotUid,z.zone FROM SC_Data.PackLotZone z''' + (
+        ' JOIN SC_Data.ProductInventory i ON i.uid=z.lotUid WHERE i.productId=?' if args else ''), *args))
+    sensitivity = {uid: bool(int(value)) for uid, value in query(
+        'SELECT productId,humiditySensitive FROM SC_Data.PackComponent' + (
+            ' WHERE productId=?' if args else ''), *args) if value not in (None, '')}
+    location_filter = ''' AND EXISTS (SELECT 1 FROM SC_Data.ProductInventory i
+                                     WHERE i.siteLocationId=h.locationId AND i.productId=?)''' if args else ''
+    humidity = records('''SELECT h.uid,h.locationId,h.day FROM SC_Data.HumidityDay h
+                          WHERE h.maxHumidityPct>=h.threshold''' + location_filter, 'uid location day', *args)
+    humidity_issues = dict(query('''SELECT impactedObjectId,uid FROM SC_Data.Issue
+                                   WHERE triggerObjectId='BR_HumidityHigh' ''' + (
+        '''AND impactedObjectId IN (SELECT h.uid FROM SC_Data.HumidityDay h
+                                   WHERE h.maxHumidityPct>=h.threshold''' + location_filter + ')' if args else ''), *args))
+    holds = defaultdict(list)
+    for r in humidity:
+        dt = r['day']
+        if isinstance(dt, int):
+            from datetime import date
+            dt = date(1840, 12, 31) + timedelta(days=dt)
+        holds[r['location']].append(dict(from_=day(dt).isoformat(), issueUid=humidity_issues.get(r['uid'])))
+    for r in lots:
+        r['quantity'], r['reserved'] = number(r['quantity']), number(r['reserved'])
+        r['expiry'] = str(r['expiry']) if r['expiry'] else None
+        r['zone'] = zones.get(r['uid'], 'ambient')
+        # Holds persist until inspection. Dry room lots are protected.
+        r['holds'] = [dict(**{'from': h['from_']}, issueUid=h['issueUid']) for h in holds[r['location']]] if sensitive(r['component'], sensitivity) and r['zone'] != 'dry room' else []
+    removed = {uid: number(qty) for uid, qty in query(
+        'SELECT d.lotUid,SUM(d.quantity) FROM SC_Data.PackDisposition d' + (
+            ' JOIN SC_Data.ProductInventory i ON i.uid=d.lotUid WHERE i.productId=?' if args else '') +
+        ' GROUP BY d.lotUid', *args)}
+    for lot in lots:
+        lot['quantity'] = max(lot['reserved'], lot['quantity'] - removed.get(lot['uid'], 0))
+    return lots
 
 
 def snapshot(as_of):
@@ -43,26 +87,7 @@ def snapshot(as_of):
         r['due'] = day(r['due']).isoformat()
         r['location'] = 'LOC-WARE-001'
         r['source'] = 'orders'
-    zones = dict(query('SELECT lotUid,zone FROM SC_Data.PackLotZone'))
-    sensitive = {r[0] for r in query('SELECT productId FROM SC_Data.PackComponent WHERE humiditySensitive=1')}
-    humidity = records('''SELECT h.uid,h.locationId,h.day FROM SC_Data.HumidityDay h
-                          WHERE h.maxHumidityPct>=h.threshold''', 'uid location day')
-    humidity_issues = dict(query("SELECT impactedObjectId,uid FROM SC_Data.Issue WHERE triggerObjectId='BR_HumidityHigh'"))
-    holds = defaultdict(list)
-    for r in humidity:
-        dt = r['day']
-        if isinstance(dt, int):
-            from datetime import date
-            dt = date(1840, 12, 31) + timedelta(days=dt)
-        holds[r['location']].append(dict(from_=day(dt).isoformat(), issueUid=humidity_issues.get(r['uid'])))
-    lots = records('''SELECT uid,productId,quantity,quantityReserved,expirationDate,lotNumber,siteLocationId
-                      FROM SC_Data.ProductInventory''', 'uid component quantity reserved expiry lotNumber location')
-    for r in lots:
-        r['quantity'], r['reserved'] = number(r['quantity']), number(r['reserved'])
-        r['expiry'] = str(r['expiry']) if r['expiry'] else None
-        r['zone'] = zones.get(r['uid'], 'ambient')
-        # Holds persist until inspection. Dry room lots are protected.
-        r['holds'] = [dict(**{'from': h['from_']}, issueUid=h['issueUid']) for h in holds[r['location']]] if r['component'] in sensitive and r['zone'] != 'dry room' else []
+    lots = inventory()
     shipments = records('''SELECT x.uid,x.purchaseOrderLineId,x.purchaseOrderId,x.productId,x.quantityShipped,
                  s.supplierId,s.actualTimeOfArrival,s.estimatedTimeOfArrival,l.requestedDeliveryDate,
                  p.requestedDeliveryDate,s.requestedTimeOfArrival,s.uid
@@ -122,8 +147,6 @@ def snapshot(as_of):
         'SELECT productId,SUM(value),SUM(quantity) FROM SC_Data.SalesOrderLine WHERE quantity>0 AND value IS NOT NULL GROUP BY productId') if number(r[2])}
     # A native custom record tracks units removed by promotion, donation or write-off.
     dispositions = records('SELECT uid,lotUid,quantity,disposition FROM SC_Data.PackDisposition', 'uid lotUid qty disposition')
-    for lot in lots:
-        lot['quantity'] = max(lot['reserved'], lot['quantity'] - sum(number(r['qty']) for r in dispositions if r['lotUid'] == lot['uid']))
     return dict(snapshotDate=snapshot_date, demandHorizon='2027-01-31', forecast=forecast,
                 unitCosts=unit_costs, basketValues=basket_values, poLines=po_lines, dispositions=dispositions,
                 supplierNames=dict(query('SELECT uid,name FROM SC_Data.Supplier')), names=names, bom=bom, orders=orders, lots=lots, inbound=inbound, policies=policies,

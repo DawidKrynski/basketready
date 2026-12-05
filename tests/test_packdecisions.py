@@ -148,3 +148,100 @@ def test_native_status_fallback_only_completes_verified_triggered_workflow(monke
     monkeypatch.setattr(packservice, 'checked', check)
     packservice.acknowledge_workflow('I', 'B', '42')
     assert saved == ['closed'] and issue.resolutionType == 'bpl'
+
+
+def multi_location_decision():
+    data = fixture()
+    lot = data['lots'][0]
+    data['lots'] = [dict(lot, uid='remote-C', quantity=100, location='REMOTE'),
+                    dict(lot, uid='local-Z', component='Z', quantity=100)]
+    data['bom'] += [dict(basket='P', component='Z', qty=1),
+                    dict(basket='Q', component='X', qty=1)]
+    data['orders'][0].update(unitValue=100, orderValue=400)
+    data['orders'] += [dict(data['orders'][0], uid='R-1', orderId='R', basket='Q', location='REMOTE'),
+                       dict(data['orders'][0], uid='EXTRA', orderId='EXTRA', location='REMOTE')]
+    data['inbound'] = [
+        dict(uid='IC', po='PO', shipmentId='SC', component='C', qty=8, eta='2026-12-30'),
+        dict(uid='IX', po='PO', shipmentId='SX', component='X', qty=4, eta='2026-12-30', location='REMOTE'),
+        dict(uid='extra', po='EXTRA', shipmentId='UNRELATED', component='C', qty=50,
+             eta='2026-12-30', location='REMOTE')]
+    result = plan(data, '2026-12-11')
+    result['blockers'] = rank_decisions(data, result['blockers'], '2026-12-11')
+    return data, result
+
+
+def test_merged_graph_preserves_component_locations_and_exact_order_lines():
+    from basketready.packservice import graph
+    data, result = multi_location_decision()
+    network = graph(data, result, '', result['blockers'][0]['issueUid'])
+    nodes = {row['id']: row for row in network['nodes']}
+    assert 'order:EXTRA' not in nodes
+    assert 'shipment:UNRELATED' not in nodes
+    assert {'C', 'X', 'shipment:SC', 'shipment:SX'} <= nodes.keys()
+    assert nodes['C']['value'] == nodes['X']['value'] == 400
+    assert nodes['P']['value'] == nodes['Q']['value'] == 400
+    assert sum(row['value'] for row in nodes.values() if row['type'] == 'order') == 800
+    assert network['valueAtRisk'] == 800
+    required = {(edge['from'], edge['to']) for edge in network['edges'] if edge['label'] == 'required'}
+    assert required == {('C', 'P'), ('X', 'Q')}
+
+
+def test_graph_adds_all_relevant_lines_of_a_shared_shipment_once():
+    from basketready.packservice import graph
+    data, result = multi_location_decision()
+    data['inbound'][1]['shipmentId'] = 'SC'
+    data['inbound'].append(dict(data['inbound'][0], uid='IC-2', qty=3))
+    result = plan(data, '2026-12-11')
+    result['blockers'] = rank_decisions(data, result['blockers'], '2026-12-11')
+    network = graph(data, result, '', result['blockers'][0]['issueUid'])
+    shipments = [row for row in network['nodes'] if row['type'] == 'shipment']
+    assert shipments == [dict(id='shipment:SC', type='shipment', label='SC', value=15)]
+    edges = [edge for edge in network['edges'] if edge['label'] == 'inbound']
+    assert {(edge['from'], edge['to']) for edge in edges} == {('shipment:SC', 'C'), ('shipment:SC', 'X')}
+    assert len(edges) == 2
+
+
+def test_humidity_graph_includes_every_held_component_without_crossing_locations():
+    from basketready.packservice import graph, with_humidity
+    data, _ = multi_location_decision()
+    template = data['lots'][0]
+    data['lots'] += [dict(template, uid='held-C', quantity=8, location='LOC-WARE-001',
+                          holds=[{'from': '2026-12-11', 'issueUid': 'H'}]),
+                     dict(template, uid='held-X', component='X', quantity=4, location='REMOTE',
+                          holds=[{'from': '2026-12-11', 'issueUid': 'H'}])]
+    result = with_humidity(data, plan(data, '2026-12-11'))
+    humidity = next(row for row in result['blockers'] if row['issueUid'] == 'H')
+    assert humidity['componentLocations'] == {'C': ['LOC-WARE-001'], 'X': ['REMOTE']}
+    assert humidity['_affectedLineIds'] == ['O-1', 'R-1']
+    network = graph(data, result, '', 'H')
+    ids = {row['id'] for row in network['nodes']}
+    assert {'C', 'X', 'order:O', 'order:R', 'shipment:SC', 'shipment:SX'} <= ids
+    assert not {'order:EXTRA', 'shipment:UNRELATED'} & ids
+
+
+def test_blocker_detail_hides_internal_line_index_without_mutation():
+    from basketready.packservice import clean_blocker
+    _, result = multi_location_decision()
+    blocker = result['blockers'][0]
+    public = clean_blocker(blocker)
+    assert '_affectedLines' not in public
+    assert '_affectedLineIds' not in public
+    assert '_affectedLines' in blocker
+    assert all('_action' not in option for option in public['options'])
+
+
+def test_graph_lookup_accepts_every_component_of_a_merged_decision():
+    from basketready.packservice import graph
+    data, result = multi_location_decision()
+    expected = graph(data, result, '', result['blockers'][0]['issueUid'])
+    for component in ('C', 'X'):
+        assert graph(data, result, component, '') == expected
+
+
+def test_graph_explicit_issue_selector_cannot_match_an_unrelated_component():
+    import pytest
+    from basketready.packservice import APIError, graph
+    data, result = multi_location_decision()
+    with pytest.raises(APIError) as error:
+        graph(data, result, 'C', 'UNKNOWN')
+    assert error.value.status == 404

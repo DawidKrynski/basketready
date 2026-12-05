@@ -266,6 +266,16 @@ def rank_decisions(data, decisions, start):
                 first = groups[key]
                 first['relatedComponentIds'].append(b['componentId'])
                 first['affectedBaskets'] = sorted(set(first['affectedBaskets'] + b['affectedBaskets']))
+                first['locationIds'] = sorted(set(first.get('locationIds', []) + b.get('locationIds', [])))
+                for component, locations in b.get('componentLocations', {}).items():
+                    first.setdefault('componentLocations', {})[component] = sorted(set(
+                        first.get('componentLocations', {}).get(component, []) + locations))
+                first['_affectedLineIds'] = sorted(set(first.get('_affectedLineIds', []) + b.get('_affectedLineIds', [])))
+                if '_affectedLines' in first and '_affectedLines' in b:
+                    exposure = {r['lineId']: r for r in first['_affectedLines'] + b['_affectedLines']}
+                    first['_affectedLines'] = list(exposure.values())
+                    first['affectedOrders'] = len({r['orderId'] for r in exposure.values()})
+                    first['valueAtRisk'] = money(sum(r['value'] for r in exposure.values()))
                 # All expedite scenarios already evaluate the whole shared plan.
                 # Preserve distinct alternatives as choices, without duplicating the PO action.
                 import json
@@ -277,9 +287,11 @@ def rank_decisions(data, decisions, start):
                         o['recommended'] = False
                         first['options'].append(o)
                         actions.add(signature)
-                affected = {(r['orderId'], r['basket'], r['requestedShipDate']):r for r in first['affectedOrderList'] + b['affectedOrderList']}
-                first['affectedOrderList'] = list(affected.values())[:50]
-                first['affectedOrders'] = len({r['orderId'] for r in affected.values()})
+                affected = {r.get('lineId', (r['orderId'], r['basket'], r['requestedShipDate'])):r
+                            for r in first['affectedOrderList'] + b['affectedOrderList']}
+                first['affectedOrderList'] = sorted(affected.values(), key=lambda r: (-r['value'], r.get('lineId', r['orderId'])))[:50]
+                if '_affectedLines' not in first:
+                    first['affectedOrders'] = len({r['orderId'] for r in affected.values()})
                 continue
             b['issueUid'] = f'BR-SHT-{key[:16]}-{day(start):%Y%m%d}'
             b['purchaseOrderId'] = key
