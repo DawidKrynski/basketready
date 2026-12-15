@@ -64,23 +64,23 @@ Only `BasketReady.Setup.ResetDemo()` explicitly restores fixtures; use a dedicat
 4. Open [BasketReady Warehouse](http://127.0.0.1:52773/csp/basketready/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=BasketReady/Warehouse.dashboard)
    for the six native IRIS BI views, including supplier performance and humidity.
 
-[Five-minute walkthrough](docs/judges-script.md) covers the decision, pick-list,
-comparison and native BI screens. [Engine rules](docs/engine.md) explain the
-assumptions and [the API contract](docs/api-contract.md) describes the responses.
+[Five-minute walkthrough](https://github.com/DawidKrynski/basketready/blob/main/docs/judges-script.md) covers the decision, pick-list,
+comparison and native BI screens. [Engine rules](https://github.com/DawidKrynski/basketready/blob/main/docs/engine.md) explain the
+assumptions and [the API contract](https://github.com/DawidKrynski/basketready/blob/main/docs/api-contract.md) describes the responses.
 Contract examples and synthetic UI fixtures are not measured business outcomes.
 
-Four reproducible [offline disruption scenarios](docs/judges-script.md#four-reproducible-disruption-demonstrations)
+Four reproducible [offline disruption scenarios](https://github.com/DawidKrynski/basketready/blob/main/docs/judges-script.md#four-reproducible-disruption-demonstrations)
 cover the holiday peak, supplier outage, demand spike and stockouts. Run
 `python scripts/demo-scenarios.py` for calculated results or add `--full` for
-decision options. Inputs live in [data/scenarios](data/scenarios); they are
+decision options. Inputs live in [data/scenarios](https://github.com/DawidKrynski/basketready/tree/main/data/scenarios); they are
 explicitly synthetic and do not modify an installed database.
 
 | Contest task | Feature | Where in SCO | File |
 | --- | --- | --- | --- |
-| 1. Supplier performance | Delivered shipment-line on-time rate by supplier | BRSupplierDelivery cube, BR_SupplierOnTime Business KPI | [SupplierDelivery.cls](src/cls/BasketReady/Cube/SupplierDelivery.cls) |
-| 2. Next-expiring lot | FEFO with availability and shelf-life checks | SC_Data.ProductInventory, authenticated IRIS REST | [REST.cls](src/cls/BasketReady/API/REST.cls), [logic.py](src/python/basketready/logic.py) |
-| 3. Humidity alerts | Weather ingest, daily threshold, two choices | Interoperability Service/Process/DTL, BR_HumidityHigh, Issue Management BPL/workflow | [Weather](src/cls/BasketReady/Weather), [HumidityAnalysis.cls](src/cls/BasketReady/Process/HumidityAnalysis.cls) |
-| 4. Warehouse dashboard | Six native pivots | IRIS BI BasketReady/Warehouse dashboard | [warehouse-dashboard.xml](data/extensions/warehouse-dashboard.xml) |
+| 1. Supplier performance | Delivered shipment-line on-time rate by supplier | BRSupplierDelivery cube, BR_SupplierOnTime Business KPI | [SupplierDelivery.cls](https://github.com/DawidKrynski/basketready/blob/main/src/cls/BasketReady/Cube/SupplierDelivery.cls) |
+| 2. Next-expiring lot | FEFO with availability and shelf-life checks | SC_Data.ProductInventory, authenticated IRIS REST | [REST.cls](https://github.com/DawidKrynski/basketready/blob/main/src/cls/BasketReady/API/REST.cls), [logic.py](https://github.com/DawidKrynski/basketready/blob/main/src/python/basketready/logic.py) |
+| 3. Humidity alerts | Weather ingest, daily threshold, two choices | Interoperability Service/Process/DTL, BR_HumidityHigh, Issue Management BPL/workflow | [Weather](https://github.com/DawidKrynski/basketready/tree/main/src/cls/BasketReady/Weather), [HumidityAnalysis.cls](https://github.com/DawidKrynski/basketready/blob/main/src/cls/BasketReady/Process/HumidityAnalysis.cls) |
+| 4. Warehouse dashboard | Six native pivots | IRIS BI BasketReady/Warehouse dashboard | [warehouse-dashboard.xml](https://github.com/DawidKrynski/basketready/blob/main/data/extensions/warehouse-dashboard.xml) |
 
 More live views: [phone](web/screenshots/phone-plan.png),
 [pick list](web/screenshots/desktop-pick-list.png),
@@ -109,7 +109,7 @@ flowchart LR
     UI --> Issues
 ```
 
-[Business rules](docs/business-rules.md) define the denominators, date boundaries,
+[Business rules](https://github.com/DawidKrynski/basketready/blob/main/docs/business-rules.md) define the denominators, date boundaries,
 loader mappings and native objects. Supplier delivery compares calendar days
 against the requested PO-line date, then PO date, then shipment date. FEFO
 requires **more than 21 days** remaining, so day 21 is excluded. Booked sales
@@ -141,7 +141,7 @@ halt
 Then run `bash scripts/wait-ready.sh`. In IPM mode the lifecycle prints
 `BASKETREADY_SETUP_OK=1` in that terminal, not the Docker log; health checks
 still validate the application. For an existing SCO container or details of
-lifecycle ordering, see [IPM installation](docs/ipm.md).
+lifecycle ordering, see [IPM installation](https://github.com/DawidKrynski/basketready/blob/main/docs/ipm.md).
 
 `zpm "install basketready"` will require a published registry package. No registry
 publication is claimed here; the supported and tested route is local `load`.
@@ -192,10 +192,10 @@ Host CI runs tests, ShellCheck and Markdown lint, without an IRIS image. Smoke
 checks compare KPIs to independent SQL, execute all six pivots, repeat setup
 and apply the pending recommendations. Use a disposable demo for these writes. Set
 `BR_VERIFY_LIVE=1` for a strict network fetch that forbids replay fallback.
-[Online demo recipe](docs/online-demo.md) covers Caddy authentication and resets;
+[Online demo recipe](https://github.com/DawidKrynski/basketready/blob/main/docs/online-demo.md) covers Caddy authentication and resets;
 no public demo has been deployed by this change.
 
-The [offline resilience checks](docs/engine.md#resilience-and-performance-checks)
+The [offline resilience checks](https://github.com/DawidKrynski/basketready/blob/main/docs/engine.md#resilience-and-performance-checks)
 include a unit-at-a-time reference allocator, stock conservation, deterministic
 process replay and explicit performance budgets. `scripts/benchmark.py --full-load`
 also measures full decision evaluation at each requested order count. All
@@ -207,13 +207,13 @@ The rows marked + link to the implementation and a way to check it.
 
 | Bonus Title | Proof | Added |
 | --- | --- | :---: |
-| Build Your Own Dataset | Our [lot zones, component sensitivity, substitute recipes and hourly weather](data/extensions/README.md) determine which lots need inspection and which baskets Sam can pack. [Input files](data/extensions) | + |
+| Build Your Own Dataset | Our [lot zones, component sensitivity, substitute recipes and hourly weather](https://github.com/DawidKrynski/basketready/blob/main/data/extensions/README.md) determine which lots need inspection and which baskets Sam can pack. [Input files](https://github.com/DawidKrynski/basketready/tree/main/data/extensions) | + |
 | Business Intelligence Visualization | The [warehouse dashboard](docs/img/warehouse.png) runs in IRIS BI. No external BI bonus claimed. | |
-| Embedded Python | The [SCO REST service](src/cls/BasketReady/API/REST.cls) runs [packing calculations](src/python/basketready/packplan.py) inside IRIS. Compare the plan before and after the [inspection](docs/judges-script.md). | + |
-| Docker Container Usage | [Compose](docker-compose.yml) starts SCO and the gateway. Follow the [setup](#run-with-docker-path-a) and [one-minute walkthrough](#the-60-second-judge-path) to release inspected lots and print a pick list. | + |
-| IPM Package Deployment | Local [package installation](docs/ipm.md) only. | |
+| Embedded Python | The [SCO REST service](https://github.com/DawidKrynski/basketready/blob/main/src/cls/BasketReady/API/REST.cls) runs [packing calculations](https://github.com/DawidKrynski/basketready/blob/main/src/python/basketready/packplan.py) inside IRIS. Compare the plan before and after the [inspection](https://github.com/DawidKrynski/basketready/blob/main/docs/judges-script.md). | + |
+| Docker Container Usage | [Compose](https://github.com/DawidKrynski/basketready/blob/main/docker-compose.yml) starts SCO and the gateway. Follow the [setup](https://github.com/DawidKrynski/basketready/blob/main/README.md#run-with-docker-path-a) and [one-minute walkthrough](https://github.com/DawidKrynski/basketready/blob/main/README.md#the-60-second-judge-path) to release inspected lots and print a pick list. | + |
+| IPM Package Deployment | Local [package installation](https://github.com/DawidKrynski/basketready/blob/main/docs/ipm.md) only. | |
 | Online Demo | | |
-| Implement an InterSystems Community Idea | [DPI-I-767](https://ideas.intersystems.com/ideas/DPI-I-767). The [interactive explorer](docs/api-docs.md) generates OpenAPI from compiled routes. Sam's team can test which lot a scanner should pick using `GET /v1/lots/next` without maintaining a separate API specification. | + |
+| Implement an InterSystems Community Idea | [DPI-I-767](https://ideas.intersystems.com/ideas/DPI-I-767). The [interactive explorer](https://github.com/DawidKrynski/basketready/blob/main/docs/api-docs.md) generates OpenAPI from compiled routes. Sam's team can test which lot a scanner should pick using `GET /v1/lots/next` without maintaining a separate API specification. | + |
 | Find a Bug in Supply Chain Orchestrator | | |
 | Complete the Survey | | |
 | First Article on Developer Community | | |
@@ -248,6 +248,6 @@ The rows marked + link to the implementation and a way to check it.
 
 ## API documentation
 
-[Interactive API documentation](docs/api-docs.md) serves a local Swagger UI at
+[Interactive API documentation](https://github.com/DawidKrynski/basketready/blob/main/docs/api-docs.md) serves a local Swagger UI at
 `/api/docs/` and generates OpenAPI from the compiled REST routes, so new routes
 appear without editing a spec file (Community Idea DPI-I-767).
