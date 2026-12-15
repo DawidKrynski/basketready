@@ -245,3 +245,17 @@ def test_graph_explicit_issue_selector_cannot_match_an_unrelated_component():
     with pytest.raises(APIError) as error:
         graph(data, result, 'C', 'UNKNOWN')
     assert error.value.status == 404
+
+
+def test_forecast_contributes_to_shortfall_but_never_to_store_order_counts():
+    from basketready.packservice import with_humidity
+    data = fixture()
+    data['lots'][0]['holds'] = [{'from': '2026-12-11', 'issueUid': 'H1'},
+                               {'from': '2026-12-12', 'issueUid': 'H2'}]
+    data['orders'].append(dict(data['orders'][0], uid='D', orderId='DEMAND', source='forecast', qty=6))
+    result = with_humidity(data, plan(data, '2026-12-11'))
+    assert {b['alertDate'] for b in result['blockers'] if b['type'] == 'humidity'} == {'2026-12-11', '2026-12-12'}
+    for blocker in result['blockers']:
+        assert blocker['affectedOrders'] == 1
+        assert [r['orderId'] for r in blocker['affectedOrderList']] == ['O']
+        assert blocker['valueAtRisk'] == 100

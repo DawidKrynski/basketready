@@ -1,5 +1,17 @@
 import "./style.css";
 import {
+  overview,
+  horizon,
+  basketRow,
+  decisionKind,
+  kindOf,
+  queueRow,
+  queueFilters,
+  optionMetrics,
+  evidence,
+  title,
+} from "./dashboard";
+import {
   api,
   ApiError,
   escape as e,
@@ -7,9 +19,8 @@ import {
   money,
   dateLabel,
   dayLabel,
-  addDays,
 } from "./api";
-import { graphMarkup, simulationMarkup } from "./charts";
+import { graphMarkup, simulationMarkup, bindComparison } from "./charts";
 import { DecisionGate } from "./decision-gate";
 import { createPlanRefresh } from "./plan-refresh";
 import type {
@@ -39,36 +50,128 @@ let selectedUid: string | undefined;
 let panelVersion: string | undefined;
 let panelResource = "/blockers/";
 let returnFocus: HTMLElement | null = null;
-const reasons: Record<string, string> = {
-  "late-inbound": "Fresh stock arrives too late",
-  "humidity-hold": "Stock is on humidity hold",
-  "shelf-life": "Too little shelf life left",
-  "component-shortage": "Not enough usable stock",
-  "no-stock": "No usable stock",
-  expired: "Stock has expired",
-};
+let filter = "";
+let queue: Blocker[] = [];
+let requestedItem = "";
+let returnIndex = 0;
+let returnScroll = 0;
 
-const decisionKinds: Record<string, { kind: string; label: string }> = {
-  shortage: { kind: "shortage", label: "Not enough to pack" },
-  waste: { kind: "waste", label: "Will expire before it ships" },
-  buying: { kind: "buying", label: "Order arrives when we cannot use it" },
-  humidity: { kind: "humidity", label: "Damp warehouse" },
-};
-function decisionKind(type: string) {
-  return decisionKinds[type] || decisionKinds[type === "humidity-hold" ? "humidity" : "shortage"];
+function renderOpportunity(rows: Blocker[]) {
+  const best = rows
+    .flatMap((b) =>
+      b.options
+        .filter((o) => o.recommended && (o.savedBaskets ?? 0) > 0)
+        .map((o) => ({ b, o })),
+    )
+    .sort(
+      (a, b) =>
+        b.o.savedBaskets! - a.o.savedBaskets! ||
+        (a.b.alertDate ?? "").localeCompare(b.b.alertDate ?? ""),
+    )[0];
+  const target = $("#opportunity");
+  if (!best || !plan) {
+    target.replaceChildren();
+    return;
+  }
+  const { b, o } = best;
+  target.innerHTML = `<div><strong>${e(o.name)}</strong>
+    <span>${b.alertDate ? dateLabel(b.alertDate) + " · " : ""}Up to ${n(o.savedBaskets)} more baskets by ${horizon(plan)} · ${money(o.costImpact)} cost</span></div>
+    <button class="primary" type="button">Review action</button>`;
+  target.querySelector("button")!.onclick = (event) =>
+    void openBlocker(b.issueUid, event.currentTarget as HTMLElement);
 }
-function decisions(): Blocker[] { return plan?.decisions ?? plan?.blockers ?? []; }
-function basketAvailability(b: Plan["baskets"][number]) {
-  if (!b.basketsDue) return "No baskets due";
-  if (b.packableNow >= b.basketsDue) return "All components available";
-  if (b.packableInHorizon >= b.basketsDue) return "Waiting for usable stock";
-  return "Review stock and inbound deliveries";
+
+function renderQueue() {
+  const rows = queue.filter((b) => b.status !== "closed");
+  renderOpportunity(rows);
+  if (!rows.some((b) => kindOf(b.type) === filter)) filter = "";
+  $("#filters").innerHTML = queueFilters(rows, filter);
+  const selector = $<HTMLSelectElement>("#decision-filter");
+  const list = $("#queue");
+  function showRows() {
+    list.innerHTML =
+      rows
+        .map((b, i) =>
+          !filter || kindOf(b.type) === filter ? queueRow(b, i) : "",
+        )
+        .join("") ||
+      '<div class="empty"><h3>No open blockers</h3><p>No decisions are waiting for review.</p></div>';
+    list.scrollTop = returnScroll;
+  }
+  selector.onchange = () => {
+    filter = selector.value;
+    returnScroll = 0;
+    showRows();
+  };
+  showRows();
+}
+
+async function loadQueue(current: Plan, sequence: number) {
+  queue = [...(current.decisions ?? current.blockers)];
+  renderQueue();
+  const total = current.decisionCounts?.total ?? queue.length;
+  if (total <= queue.length) return;
+  $("#queue-status").textContent = "Loading remaining decisions...";
+  try {
+    while (queue.length < total) {
+      const page = await api<{
+        planVersion: string;
+        decisions: Blocker[];
+        total: number;
+      }>(
+        "/decisions?asOf=" +
+          encodeURIComponent(current.asOf) +
+          "&offset=" +
+          queue.length +
+          "&limit=100",
+      );
+      if (sequence !== viewSequence) return;
+      if (
+        page.planVersion !== current.planVersion ||
+        page.total !== total ||
+        !page.decisions.length
+      ) {
+        decisionGate.invalidate();
+        if (dialog.open && !busy) {
+          panelVersion = undefined;
+          dialog
+            .querySelectorAll<HTMLButtonElement>("[data-decide]")
+            .forEach((b) => (b.disabled = true));
+          report(
+            "The queue changed. Close this panel and refresh the plan.",
+            "warning",
+            "#decision-status",
+          );
+        }
+        throw new Error("The queue changed. Refresh the plan before deciding.");
+      }
+      queue.push(...page.decisions);
+    }
+    const focused = document.activeElement?.closest<HTMLElement>(
+      "[data-blocker], #decision-filter",
+    );
+    const list = $("#queue");
+    returnScroll = list.scrollTop;
+    renderQueue();
+    if (focused) {
+      const uid = focused.dataset.blocker;
+      const next = uid
+        ? Array.from(list.querySelectorAll<HTMLElement>("[data-blocker]")).find(
+            (b) => b.dataset.blocker === uid,
+          )
+        : $("#decision-filter");
+      next?.focus({ preventScroll: true });
+    }
+    $("#queue-status").textContent = "";
+  } catch (error) {
+    if (sequence === viewSequence)
+      $("#queue-status").textContent = "Incomplete queue. " + errorText(error);
+  }
 }
 
 function report(message: string, kind = "info", target = "#notice") {
   $(target).innerHTML = `<div class="notice ${kind}">${e(message)}</div>`;
-  if (target === "#decision-status" && dialog.open)
-    $(target).scrollIntoView({ block: "nearest" });
+  if (target === "#decision-status" && dialog.open) dialog.scrollTop = 0;
 }
 function errorText(error: unknown): string {
   if (error instanceof ApiError && error.status === 401)
@@ -81,17 +184,59 @@ function renderClock() {
   $("#clock").innerHTML =
     `${plan?.planDate && plan?.snapshotDate ? `${dayLabel(plan.planDate)} - data as of ${dayLabel(plan.snapshotDate)} close` : businessDate ? `<time datetime="${e(businessDate)}">${dateLabel(businessDate)}</time>` : "Business date unavailable"} <span class="clock-tag">${__FIXTURES__ ? "Fixture review / demo clock" : __DEMO_CLOCK__ ? "Demo business clock" : "Business clock"}</span>`;
 }
+interface Summary {
+  asOf: string;
+  weather?: { source: string; stale: boolean };
+  kpis: Record<
+    string,
+    {
+      values: {
+        label: string;
+        value: number;
+        details?: { rawValue: number; baseValue: number };
+      }[];
+    }
+  >;
+}
+async function renderIndicators(current: Plan) {
+  try {
+    const data = await api<Summary>("/summary");
+    if (plan !== current || data.asOf !== current.asOf) return;
+    const suppliers = data.kpis.BR_SupplierOnTime?.values
+      .flatMap(({ label, details }) =>
+        details && details.baseValue > 0
+          ? [{ label, rate: (100 * details.rawValue) / details.baseValue }]
+          : [],
+      )
+      .sort((a, b) => a.rate - b.rate);
+    const slowest = suppliers?.[0];
+    const humidity = data.kpis.BR_CurrentHumidity?.values[0]?.value;
+    const weather = data.weather;
+    const source =
+      weather?.source === "replay"
+        ? "Weather replay"
+        : weather?.source === "live"
+          ? "Open-Meteo"
+          : "Weather";
+    const indicators = [
+      slowest
+        ? `<span>Lowest on-time rate · <b>${e(slowest.label)} ${n(slowest.rate)}%</b></span>`
+        : "",
+      humidity != null
+        ? `<span>${source} · <b>${n(humidity)}% humidity${weather?.stale ? " (stale)" : ""}</b></span>`
+        : "",
+    ];
+    $("#indicators").innerHTML = indicators.join("");
+  } catch {
+    if (plan === current)
+      $("#indicators").textContent = "Supplier and weather KPIs unavailable";
+  }
+}
 function renderOverview() {
-  if (!plan) return;
-  const t = plan.totals;
-  const h = plan.headline;
-  const headline = h ? `<dl class="headline" aria-label="Monday priorities">${[
-    ["Ready to pack today", n(h.packReadyToday)], ["Baskets due this week", n(h.basketsDueThisWeek)],
-    ["Will expire unused", money(h.wasteValue)], ["Open POs not needed yet", money(h.unneededPoValue)],
-    ["Value at risk", money(h.valueAtRisk)],
-  ].map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("")}</dl>` : "";
-  $("#overview").innerHTML =
-    `${headline}<div class="brief"><p class="brief-line">Today you can pack <strong>${n(t.basketsPackableNow)}</strong> of <strong>${n(t.basketsDue)}</strong> baskets due. <span class="risk">${money(t.valueAtRisk)} at risk.</span></p><div class="brief-bottom"><span>Orders due through <strong>${dateLabel(addDays(businessDate || plan.asOf, plan.horizonDays))}</strong>, including overdue orders</span><span><strong>${n(t.ordersPackable)}</strong> of ${n(t.ordersDue)} orders packable</span></div><div class="capacity" role="img" aria-label="${n(t.basketsPackableNow)} of ${n(t.basketsDue)} baskets packable now"><span style="width:${Math.min(100, (100 * t.basketsPackableNow) / Math.max(1, t.basketsDue))}%"></span></div></div>`;
+  if (plan) {
+    $("#overview").innerHTML = overview(plan);
+    void renderIndicators(plan);
+  }
 }
 async function refreshPlan(announce: boolean) {
   const revision = decisionGate.beginRefresh();
@@ -100,7 +245,9 @@ async function refreshPlan(announce: boolean) {
   try {
     const refreshedPlan = await api<Plan>("/pack-plan");
     if (!decisionGate.acceptPlan(revision, refreshedPlan.planVersion))
-      throw new Error("A current plan version could not be verified. Refresh the plan before deciding.");
+      throw new Error(
+        "A current plan version could not be verified. Refresh the plan before deciding.",
+      );
     plan = refreshedPlan;
     businessDate = plan.planDate || plan.asOf;
     renderClock();
@@ -154,32 +301,59 @@ async function renderView() {
       '<section class="panel"><h2>While the plan is connecting</h2><p>Use Lot lookup to find the oldest eligible stock, or open the native IRIS BI dashboard below.</p></section>';
     return;
   }
-  const blockers = decisions()
-    .filter((b) => b.status !== "closed")
-    .sort((a, b) => b.valueAtRisk - a.valueAtRisk);
-  $("#workspace").innerHTML =
-    `<div class="plan-layout"><section aria-labelledby="baskets-heading"><div class="section-heading"><div><p class="eyebrow">ON THE PACKING FLOOR</p><h2 id="baskets-heading">Baskets on the plan</h2></div><span class="muted">${plan.horizonDays}-day horizon</span></div><div class="basket-grid">${plan.baskets.map((b) => `<article class="basket-card ${b.packableNow >= b.basketsDue ? "ready" : ""}"><div class="basket-label"><span>${e(b.productId)}</span><span>${b.packableNow >= b.basketsDue ? "Ready to pack" : `${n(b.basketsDue)} due`}</span></div><h3>${e(b.name)}</h3><div class="basket-now"><strong>${n(b.packableNow)}</strong><span>packable now</span></div><dl class="basket-metrics"><div><dt>Due</dt><dd>${n(b.basketsDue)}</dd></div><div><dt>In horizon</dt><dd>${n(b.packableInHorizon)}</dd></div><div><dt>Shortfall</dt><dd class="${b.shortfall ? "risk" : ""}">${n(b.shortfall)}</dd></div></dl>${b.bottleneck ? `<div class="bottleneck"><strong>${e(b.bottleneck.name)}</strong><p>${e(reasons[b.bottleneck.reason] || b.bottleneck.reason.replaceAll("-", " "))}</p><details><summary>Why this basket is short</summary><p>${e(b.bottleneck.detail)}</p></details></div>` : `<div class="bottleneck"><strong>${basketAvailability(b)}</strong><p>${b.packableNow >= b.basketsDue ? "Start with the oldest eligible lots." : "Horizon quantities include expected receipts, not just stock on hand."}</p></div>`}</article>`).join("") || '<div class="empty"><h3>No baskets due in this horizon</h3><p>Review stock and buying decisions while there is no packing demand.</p></div>'}</div><p class="footnote">Shortfall is what remains unfilled at the end of the horizon. Shared components are allocated once, in order priority.</p></section><aside class="blockers panel" aria-labelledby="blockers-heading"><p class="eyebrow">SAM'S NEXT MOVES</p><h2 id="blockers-heading">Decisions to review</h2><p class="muted">Highest value at risk first. Review the cause, then choose an action.</p>${blockers.length ? blockers.map((b, i) => `<button class="blocker decision-${decisionKind(b.type).kind}" type="button" data-blocker="${e(b.issueUid)}"><span class="blocker-rank">${String(i + 1).padStart(2, "0")}</span><span class="blocker-info"><span class="decision-kind">${decisionKind(b.type).label}</span><strong>${e(b.title)}</strong><span>${n(b.affectedOrders)} orders / ${(b.affectedBaskets || []).length} basket ${(b.affectedBaskets || []).length === 1 ? "type" : "types"}</span><span class="blocker-value">${money(b.valueAtRisk)} at risk</span><span class="review-label">Review options</span></span></button>`).join("") : '<div class="empty"><h3>No open blockers</h3><p>The current plan has no decisions waiting for you.</p></div>'}<p class="footnote">Decision impacts can overlap. The total above comes from the packing plan.</p></aside></div><section id="simulation" class="panel simulation-panel" aria-label="Decision comparison"><p class="loading">Loading the Christmas outlook...</p></section>`;
-  document
-    .querySelectorAll<HTMLButtonElement>("[data-blocker]")
-    .forEach((b) =>
-      b.addEventListener(
-        "click",
-        () => void openBlocker(b.dataset.blocker!, b),
-      ),
+  $("#workspace").innerHTML = `
+    <div id="opportunity"></div>
+    <div class="plan-layout">
+      <section class="panel floor" aria-labelledby="baskets-heading">
+        <div class="section-heading"><h2 id="baskets-heading">Basket readiness</h2><span class="muted">Through ${horizon(plan)}</span></div>
+        <div class="basket-labels basket-row" aria-hidden="true"><span>Basket</span><span>Ready / demand</span><span>Later</span><span>Short</span></div>
+        <div class="basket-grid">${plan.baskets.map(basketRow).join("") || '<div class="empty"><h3>No baskets due in this horizon</h3></div>'}</div>
+        <p class="footnote">Expand a basket to check its components. Later includes expected supply. Short is demand still unfilled by ${horizon(plan)}.</p>
+      </section>
+      <aside class="blockers panel" aria-labelledby="blockers-heading">
+        <div class="section-heading"><h2 id="blockers-heading">Decisions to review</h2><div id="filters"></div></div>
+        <p class="muted">Ranked by estimated net benefit. Actions may overlap.</p>
+        <div id="queue-status" role="status"></div>
+        <div id="queue"></div>
+      </aside>
+    </div>
+    <section id="simulation" class="panel simulation-panel" aria-label="Decision comparison"><p class="loading">Loading the packing outlook...</p></section>`;
+  $("#queue").onclick = (event) => {
+    const opener = (event.target as Element).closest<HTMLElement>(
+      "[data-blocker]",
     );
+    if (!opener) return;
+    returnIndex = Array.from($("#queue").children).indexOf(opener);
+    returnScroll = $("#queue").scrollTop;
+    void openBlocker(opener.dataset.blocker!, opener);
+  };
+  $(".basket-grid").onclick = (event) => {
+    const item = (event.target as Element).closest<HTMLElement>("[data-lot]")
+      ?.dataset.lot;
+    if (!item) return;
+    requestedItem = item;
+    view = "lots";
+    void renderView();
+    $("#item").focus();
+    $<HTMLFormElement>("#lot-form").requestSubmit();
+  };
+  const queueLoaded = loadQueue(plan, sequence);
   try {
     const query = businessDate ? `?asOf=${businessDate}` : "?";
     const [without, withDecisions] = await Promise.all([
       api<Simulation>("/simulate" + query + "&policy=none"),
       api<Simulation>("/simulate" + query + "&policy=recommended"),
     ]);
-    if (sequence === viewSequence)
+    if (sequence === viewSequence) {
       $("#simulation").innerHTML = simulationMarkup(without, withDecisions);
+      bindComparison($("#simulation"), without, withDecisions);
+    }
   } catch (error) {
     if (sequence === viewSequence)
       $("#simulation").innerHTML =
-        `<h2>Christmas outlook unavailable</h2><p>${e(errorText(error))}</p>`;
+        `<h2>Packing outlook unavailable</h2><p>${e(errorText(error))}</p>`;
   }
+  await queueLoaded;
 }
 
 async function openBlocker(
@@ -195,26 +369,41 @@ async function openBlocker(
   $("#blocker-content").innerHTML =
     '<h2 id="blocker-title">Loading blocker...</h2><p class="loading">Checking the cause and available options...</p>';
   if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
   try {
     const version = plan?.planVersion;
     const query = businessDate ? `?asOf=${businessDate}` : "";
-    panelResource = plan?.decisions !== undefined ? "/decisions/" : "/blockers/";
+    panelResource =
+      plan?.decisions !== undefined ? "/decisions/" : "/blockers/";
     let detail: BlockerDetail;
     try {
-      detail = await api<BlockerDetail>(panelResource + encodeURIComponent(uid) + query);
+      detail = await api<BlockerDetail>(
+        panelResource + encodeURIComponent(uid) + query,
+      );
     } catch (error) {
       // The transition contract guarantees the old detail endpoint, not a new one.
-      if (panelResource !== "/decisions/" || !(error instanceof ApiError) || error.status !== 404) throw error;
-      detail = await api<BlockerDetail>("/blockers/" + encodeURIComponent(uid) + query);
+      if (
+        panelResource !== "/decisions/" ||
+        !(error instanceof ApiError) ||
+        error.status !== 404
+      )
+        throw error;
+      detail = await api<BlockerDetail>(
+        "/blockers/" + encodeURIComponent(uid) + query,
+      );
     }
     detail.options ??= [];
     detail.affectedOrderList ??= [];
     if (sequence !== panelSequence || !dialog.open) return;
     panelVersion = decisionGate.canDecide(version) ? version : undefined;
     if (!panelVersion)
-      report("This plan needs a fresh inventory check. Close this panel and refresh the plan before making a decision.", "warning", "#decision-status");
+      report(
+        "This plan needs a fresh inventory check. Close this panel and refresh the plan before making a decision.",
+        "warning",
+        "#decision-status",
+      );
     $("#blocker-content").innerHTML =
-      `<p class="decision-kind decision-${decisionKind(detail.type).kind}">${decisionKind(detail.type).label}</p><h2 id="blocker-title">${e(detail.title)}</h2><p class="panel-risk">${money(detail.valueAtRisk)} at risk <span>/ ${n(detail.affectedOrders)} orders</span></p><section><h3>What needs attention</h3><p>${e(detail.rootCause)}</p><p class="muted">${e(detail.impact)}</p></section><section><h3>Where the impact lands</h3><div id="graph-area"><p class="loading">Loading the impact flow...</p></div></section><section><h3>Choose the next move</h3><p class="muted">The selected action updates the plan through the SCO workflow.</p><div class="options">${detail.options.map((o) => `<article class="option ${o.recommended ? "recommended" : ""}"><div class="option-label">Option ${e(o.option)} ${o.recommended ? '<span class="pill">Recommended</span>' : ""}</div><h4>${e(o.name)}</h4><p>${e(o.description)}</p><dl><div><dt>Cost</dt><dd>${money(o.costImpact)}</dd></div><div><dt>Value recovered</dt><dd>${money(o.savedValue)}</dd></div>${o.savedBaskets !== undefined ? `<div><dt>Baskets recovered</dt><dd>${n(o.savedBaskets)}</dd></div>` : ""}</dl><button type="button" class="primary" data-decide="${e(o.option)}" aria-label="Decide: ${e(o.name)}" ${detail.status === "closed" || !panelVersion ? "disabled" : ""}>${detail.status === "closed" ? "Resolved" : "Decide"}</button></article>`).join("")}</div></section><details><summary>Orders affected (${detail.affectedOrderList.length} shown, up to 50)</summary><div class="table-scroll" tabindex="0"><table><thead><tr><th>Order / store</th><th>Basket</th><th>Qty</th><th>Ship by</th><th>Value</th></tr></thead><tbody>${detail.affectedOrderList.map((o) => `<tr><th>${e(o.orderId)}<small>${e(o.customer)}</small></th><td>${e(o.basket)}</td><td>${n(o.qty)}</td><td>${e(o.requestedShipDate)}</td><td>${money(o.value)}</td></tr>`).join("")}</tbody></table></div></details><div class="native-links"><a href="/csp/sys/exp/%25CSP.UI.Portal.SQL.Home.zen?$NAMESPACE=SC" target="_blank" rel="noopener">SCO issue in Management Portal</a><a href="/csp/sc/EnsPortal.MessageViewer.zen?$NAMESPACE=SC" target="_blank" rel="noopener">Find analysis Visual Trace</a></div><p class="footnote">Issue UID: <code>${e(uid)}</code>. In the portal, find this UID in SC_Data.Issue. In the message viewer, filter the analysis request by issueId, then open its session Visual Trace.</p>`;
+      `<p class="decision-kind decision-${decisionKind(detail.type).kind}">${decisionKind(detail.type).label}</p><h2 id="blocker-title">${title(detail)}</h2><p class="panel-risk">${money(detail.valueAtRisk)} ${decisionKind(detail.type).exposure} ${detail.affectedOrders ? `<span>/ ${n(detail.affectedOrders)} orders</span>` : ""}</p><section><h3>What needs attention</h3><p>${e(detail.rootCause)}</p><p class="muted">${e(detail.impact)}</p></section>${evidence(detail)}<section><h3>Choose the next move</h3><p class="muted">The selected action updates the plan through the SCO workflow.</p><div class="options">${detail.options.map((o) => `<article class="option ${o.recommended ? "recommended" : ""}"><div class="option-label">Option ${e(o.option)} ${o.recommended ? '<span class="pill">Recommended</span>' : ""}</div><h4>${e(o.name)}</h4><p>${e(o.description)}</p>${optionMetrics(o, kindOf(detail.type), plan)}<button type="button" class="${o.recommended ? "primary" : ""}" data-decide="${e(o.option)}" aria-label="Decide: ${e(o.name)}" ${detail.status === "closed" || !panelVersion ? "disabled" : ""}>${detail.status === "closed" ? "Resolved" : "Decide " + e(o.option)}</button></article>`).join("")}</div></section><section><h3>Where the impact lands</h3><div id="graph-area"><p class="loading">Loading the impact flow...</p></div></section>${detail.affectedOrderList.length ? `<details><summary>Store order lines (${detail.affectedOrderList.length} shown, up to 50)</summary><div class="table-scroll" tabindex="0"><table><thead><tr><th>Order / store</th><th>Basket</th><th>Qty</th><th>Ship by</th><th>Value</th></tr></thead><tbody>${detail.affectedOrderList.map((o) => `<tr><th>${e(o.orderId)}<small>${e(o.customer)}</small></th><td>${e(o.basket)}</td><td>${n(o.qty)}</td><td>${e(o.requestedShipDate)}</td><td>${money(o.value)}</td></tr>`).join("")}</tbody></table></div></details>` : ""}<div class="native-links"><a href="/csp/sys/exp/%25CSP.UI.Portal.SQL.Home.zen?$NAMESPACE=SC" target="_blank" rel="noopener">SCO issue in Management Portal</a><a href="/csp/sc/EnsPortal.MessageViewer.zen?$NAMESPACE=SC" target="_blank" rel="noopener">Find analysis Visual Trace</a></div><p class="footnote">Issue UID: <code>${e(uid)}</code>. In the portal, find this UID in SC_Data.Issue. In the message viewer, filter the analysis request by issueId, then open its session Visual Trace.</p>`;
     document
       .querySelectorAll<HTMLButtonElement>("[data-decide]")
       .forEach((button) =>
@@ -248,6 +437,10 @@ async function openBlocker(
 async function decide(uid: string, option: string) {
   if (busy || !decisionGate.beginDecision(panelVersion)) return;
   busy = true;
+  const before = plan;
+  const chosen = queue
+    .find((b) => b.issueUid === uid)
+    ?.options.find((o) => o.option === option);
   $<HTMLButtonElement>("#close-dialog").disabled = true;
   document
     .querySelectorAll<HTMLButtonElement>("[data-decide]")
@@ -276,8 +469,47 @@ async function decide(uid: string, option: string) {
       return;
     }
     if (dialog.open && selectedUid === uid) {
-      if (decisions().some(b => b.issueUid === uid)) await openBlocker(uid, undefined, true);
-      else $("#blocker-content").innerHTML = '<h2 id="blocker-title">Decision completed</h2><p>The current plan no longer needs this decision. Close this panel to review the remaining work.</p>';
+      if (queue.some((b) => b.issueUid === uid))
+        await openBlocker(uid, undefined, true);
+      else {
+        const measures = [
+          [
+            "Ready today",
+            n(before?.totals.basketsPackableNow),
+            n(plan?.totals.basketsPackableNow),
+          ],
+          [
+            "Unfilled demand",
+            money(before?.totals.valueAtRisk),
+            money(plan?.totals.valueAtRisk),
+          ],
+          ...(before?.headline && plan?.headline
+            ? [
+                [
+                  "Unused stock at cost",
+                  money(before.headline.wasteValue),
+                  money(plan.headline.wasteValue),
+                ],
+                [
+                  "Excess purchases",
+                  money(before.headline.unneededPoValue),
+                  money(plan.headline.unneededPoValue),
+                ],
+                [
+                  "Late order sales",
+                  money(before.headline.valueAtRisk),
+                  money(plan.headline.valueAtRisk),
+                ],
+              ]
+            : []),
+        ];
+        $("#blocker-content").innerHTML =
+          `<h2 id="blocker-title">Decision completed</h2>
+          <p>${e(chosen?.name)}</p>
+          <div class="table-scroll"><table><caption>Updated plan estimates</caption><thead><tr><th>Measure</th><th>Before</th><th>After</th></tr></thead>
+          <tbody>${measures.map(([label, old, updated]) => `<tr><th>${label}</th><td>${old}</td><td>${updated === old ? updated : "<b>" + updated + "</b>"}</td></tr>`).join("")}</tbody></table></div>`;
+        dialog.scrollTop = 0;
+      }
     }
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) {
@@ -323,6 +555,14 @@ async function renderPick(sequence: number) {
     const zones = [...new Set(picks.lines.map((l) => l.zone))].sort();
     $("#workspace").innerHTML =
       `<section class="panel pick-list"><div class="section-heading"><div><p class="eyebrow">TAKE TO THE FLOOR</p><h2>Today's pick list</h2><p>${businessDate ? dateLabel(businessDate) : "Current business date"} / ${n(picks.lines.length)} lines</p></div><button id="print" type="button" class="primary" ${picks.lines.length ? "" : "disabled"}>Print pick list</button></div>${plan && picks.planVersion !== plan.planVersion ? '<p class="notice warning">The pick list is newer than the visible plan. Refresh the plan to align both versions.</p>' : ""}${
+        picks.lines.length
+          ? `<div class="pick-tools">
+          <label>Find picks <input type="search" id="pick-search" placeholder="Component, lot or order"/></label>
+          <label>Zone <select id="pick-zone"><option value="">All zones</option>${zones.map((zone, i) => `<option value="${i}">${e(zone || "Unassigned zone")}</option>`).join("")}</select></label>
+          <span id="pick-count" role="status"></span>
+        </div>`
+          : ""
+      }${
         zones
           .map(
             (zone) =>
@@ -330,14 +570,57 @@ async function renderPick(sequence: number) {
                 .filter((l) => l.zone === zone)
                 .map(
                   (l) =>
-                    `<tr><td><input type="checkbox" aria-label="Picked ${e(l.componentName)} for ${e(l.salesOrderLineId)}"/></td><th scope="row">${e(l.componentName)}<small>${e(l.lotNumber)}</small></th><td class="qty">${n(l.qty)}</td><td>${e(l.basketProductId)}</td><td>${e(l.salesOrderId)}<small>${e(l.salesOrderLineId)}</small></td></tr>`,
+                    `<tr data-component="${e(l.componentId)}"><td><input type="checkbox" aria-label="Picked ${e(l.componentName)} for ${e(l.salesOrderLineId)}"/></td><th scope="row">${e(l.componentName)}<small>${e(l.componentId)} · ${e(l.lotNumber)}</small></th><td class="qty">${n(l.qty)}</td><td>${e(l.basketProductId)}</td><td>${e(l.salesOrderId)}<small>${e(l.salesOrderLineId)}</small></td></tr>`,
                 )
                 .join("")}</tbody></table></div></section>`,
           )
           .join("") ||
         '<div class="empty"><h3>No eligible picks for today</h3><p>No physical pick lines are available. Review stock and pending decisions in the plan.</p></div>'
-      }<p class="footnote">Checkmarks are a temporary checklist on this screen. They do not post stock movements. Plan version: ${e(picks.planVersion)}</p></section>`;
+      }<p class="footnote">Printing includes visible lines only. Checkmarks are temporary. They do not post stock movements. Plan version: ${e(picks.planVersion)}</p></section>`;
     $("#print").addEventListener("click", () => window.print());
+    if (!picks.lines.length) return;
+    const search = $<HTMLInputElement>("#pick-search");
+    const zoneSelect = $<HTMLSelectElement>("#pick-zone");
+    const groups = Array.from(
+      document.querySelectorAll<HTMLElement>(".zone"),
+      (section) => ({
+        section,
+        rows: Array.from(section.querySelectorAll("tbody tr"), (row) => ({
+          row: row as HTMLElement,
+          text: (
+            row.getAttribute("data-component") +
+            " " +
+            row.textContent
+          ).toLowerCase(),
+          picked: row.querySelector("input")!,
+        })),
+      }),
+    );
+    function updatePicks() {
+      const term = search.value.toLowerCase().trim();
+      let count = 0,
+        checked = 0;
+      groups.forEach(({ section, rows }, index) => {
+        let visible = false;
+        const matchingZone =
+          !zoneSelect.value || zoneSelect.value === String(index);
+        for (const { row, text, picked } of rows) {
+          row.hidden = !matchingZone || !text.includes(term);
+          if (!row.hidden) {
+            visible = true;
+            count++;
+            if (picked.checked) checked++;
+          }
+        }
+        section.hidden = !visible;
+      });
+      $("#pick-count").textContent =
+        `${n(checked)} of ${n(count)} visible lines picked`;
+      $<HTMLButtonElement>("#print").disabled = !count;
+    }
+    search.oninput = updatePicks;
+    $(".pick-list").onchange = updatePicks;
+    updatePicks();
   } catch (error) {
     if (sequence === viewSequence)
       $("#workspace").innerHTML =
@@ -347,7 +630,8 @@ async function renderPick(sequence: number) {
 
 function renderLotForm() {
   $("#workspace").innerHTML =
-    `<section class="panel lot-panel"><p class="eyebrow">OLDEST GOOD STOCK FIRST</p><h2>Find the next lot to pick</h2><p>Skips expired stock, lots expiring within 21 days, humidity holds, and stock with no available quantity. Available quantities exclude reservations and recorded removals.</p><form id="lot-form"><label for="item">Component ID</label><div class="lot-controls"><input id="item" name="item" value="PART004" required maxlength="64" autocomplete="off" spellcheck="false"/><button class="primary" type="submit">Find eligible lot</button></div><p class="footnote">For example: PART004 / Gingerbread Cookies (10 ct)</p></form><div id="lot-result" aria-live="polite"></div></section>`;
+    `<section class="panel lot-panel"><p class="eyebrow">OLDEST GOOD STOCK FIRST</p><h2>Find the next lot to pick</h2><p>Skips expired stock, lots expiring within 21 days, humidity holds, and stock with no available quantity. Available quantities exclude reservations and recorded removals.</p><form id="lot-form"><label for="item">Component ID</label><div class="lot-controls"><input id="item" name="item" value="${e(requestedItem || "PART004")}" required maxlength="64" autocomplete="off" spellcheck="false"/><button class="primary" type="submit">Find eligible lot</button></div><p class="footnote">For example: PART004 / Gingerbread Cookies (10 ct)</p></form><div id="lot-result" aria-live="polite"></div></section>`;
+  requestedItem = "";
   $("#lot-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const item = $<HTMLInputElement>("#item").value.trim().toUpperCase();
@@ -426,8 +710,14 @@ dialog.addEventListener("cancel", (event) => {
 dialog.addEventListener("close", () => {
   ++panelSequence;
   selectedUid = undefined;
-  if (returnFocus?.isConnected) returnFocus.focus();
-  else $("#refresh").focus();
+  const buttons = document.querySelectorAll<HTMLElement>("[data-blocker]");
+  const fallback = returnFocus?.classList.contains("primary")
+    ? $("#opportunity button")
+    : buttons[Math.min(returnIndex, buttons.length - 1)];
+  const target = returnFocus?.isConnected
+    ? returnFocus
+    : (fallback ?? $("#decision-filter") ?? $("#refresh"));
+  target.focus({ preventScroll: true });
 });
 if (__FIXTURES__) $("#logout").hidden = true;
 void loadPlan().catch(() => {});

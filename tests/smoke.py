@@ -85,8 +85,8 @@ def reference_lots(source, item, as_of, min_days=21, location=None):
     released = {p['lotUid'] for p in source['policies'] if p['kind'] == 'release'}
     exposed_locations = set()
     for row in source['humidity']:
-        observed_day = (date(1840, 12, 31) + timedelta(days=row['day'])
-                        if isinstance(row['day'], int) else date.fromisoformat(str(row['day'])[:10]))
+        observed_day = (date(1840, 12, 31) + timedelta(days=int(row['day']))
+                        if str(row['day']).isdigit() else date.fromisoformat(str(row['day'])[:10]))
         if observed_day <= stamp and float(row['maxHumidityPct']) >= float(row['threshold']):
             exposed_locations.add(row['locationId'])
     result = []

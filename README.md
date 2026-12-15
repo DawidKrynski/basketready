@@ -15,7 +15,6 @@ cd basketready
 docker compose up -d
 ```
 
-The repository must be accessible to your GitHub account until its public release.
 Docker Engine/Desktop with Compose v2 or later is required. Images are downloaded
 on first use. Then wait for application readiness:
 
@@ -30,11 +29,9 @@ issues, the packing screen and a native BI dashboard. No separate import or buil
 The plan date is Monday, December 14, with source data as of Friday, December 11.
 The screen labels both dates; neither comes from the workstation clock.
 
-Measured clean start on 2026-11-29: **71 seconds** from invoking `up -d` to
-ready (69 seconds after `up -d` returned), with both images already pulled.
-Host: Linux amd64, Ryzen 7 7800X3D, 30 GiB usable RAM; other workloads were running.
-Both containers and the demo database were recreated. This excludes image download
-and is one observation, not a performance guarantee.
+On three fresh Linux amd64 demo stacks with the images available locally,
+readiness took 144 to 154 seconds after Compose started the containers.
+Allow additional time for image downloads and slower hosts.
 The readiness check waits for `BASKETREADY_SETUP_OK=1`, HTTP responses and the
 humidity workflows, rather than only an open IRIS port. A transient shared-cube lock
 is retried up to four times, five seconds apart.
@@ -48,27 +45,29 @@ Only `BasketReady.Setup.ResetDemo()` explicitly restores fixtures; use a dedicat
 
 ## The 60-second judge path
 
-After readiness, sign in and follow these links in order:
+![Monday packing plan with a humidity inspection and ranked decisions](web/screenshots/desktop-plan.png)
 
-1. Open **Monday Pack Plan** above. Read the business dates, packable baskets
-   and separate money exposures. Stock loss at cost, purchase cash and late sales
-   are different measures; do not add them together.
-2. Open a row under **Decisions to review**. Read its cause, affected orders,
-   cost and recovered value. **Decide** commits a real SCO workflow action to
-   the local demo. The plan refreshes after completion.
-3. Use **Pick list** for physical lot allocations and **Lot lookup** for PART004.
-   The lookup explains expiry, reservations, recorded dispositions and humidity
-   holds. An empty result is a valid outcome, not a missing feature.
+1. Read the green panel. On a fresh replay, **109** baskets are ready today,
+   **373** more are expected by December 21 and **701** remain short.
+   Demand includes both store orders and forecast. Expand a basket for its recipe
+   and select a component to see its eligible lots.
+2. Select **Review action**. The December 14 humidity alert affects 60 actual orders.
+   Compare the [inspection options](web/screenshots/desktop-decision.png).
+   On a disposable demo, assume the indoor inspection passed and choose **Decide A**.
+   This records a real SCO workflow decision. The refreshed plan covers **266**
+   baskets today and **789** by December 21, up from 482. The estimated value
+   of unfilled demand falls from $36,739.26 to $22,040.35. This is a forecast
+   under demo assumptions, not realized income.
+3. Filter **Today's pick list** by zone or component. **Lot lookup** explains
+   which stock was excluded. Move the date slider in **Packing outlook** to
+   compare two policies from the same frozen starting point.
 4. Open [BasketReady Warehouse](http://127.0.0.1:52773/csp/basketready/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=BasketReady/Warehouse.dashboard)
-   for **Supplier delivery lines on time (%)**, **Booked revenue by product**
-   and the humidity pivots. These are native executable IRIS BI views.
+   for the six native IRIS BI views, including supplier performance and humidity.
 
 [Five-minute walkthrough](docs/judges-script.md) covers the decision, pick-list,
 comparison and native BI screens. [Engine rules](docs/engine.md) explain the
 assumptions and [the API contract](docs/api-contract.md) describes the responses.
 Contract examples and synthetic UI fixtures are not measured business outcomes.
-The [contest audit](KONKURS_AUDIT.md) records the current engineering changes,
-regression evidence and runtime verification limits.
 
 Four reproducible [offline disruption scenarios](docs/judges-script.md#four-reproducible-disruption-demonstrations)
 cover the holiday peak, supplier outage, demand spike and stockouts. Run
@@ -83,11 +82,10 @@ explicitly synthetic and do not modify an installed database.
 | 3. Humidity alerts | Weather ingest, daily threshold, two choices | Interoperability Service/Process/DTL, BR_HumidityHigh, Issue Management BPL/workflow | [Weather](src/cls/BasketReady/Weather), [HumidityAnalysis.cls](src/cls/BasketReady/Process/HumidityAnalysis.cls) |
 | 4. Warehouse dashboard | Six native pivots | IRIS BI BasketReady/Warehouse dashboard | [warehouse-dashboard.xml](data/extensions/warehouse-dashboard.xml) |
 
-Existing UI captures: [plan](web/screenshots/desktop-plan.png),
-[pick list](web/screenshots/desktop-pick-list.png) and
-[outlook](web/screenshots/desktop-outlook.png). They show an earlier demo state;
-current quantities depend on the business date and completed decisions.
-[Native BI capture checklist](docs/img/README.md).
+More live views: [phone](web/screenshots/phone-plan.png),
+[pick list](web/screenshots/desktop-pick-list.png),
+[outlook](web/screenshots/desktop-outlook.png) and
+[native dashboard](docs/img/warehouse.png).
 
 ## How it fits together
 
@@ -192,7 +190,7 @@ BR_BASE_URL=http://127.0.0.1:52773 bash tests/smoke.sh
 
 Host CI runs tests, ShellCheck and Markdown lint, without an IRIS image. Smoke
 checks compare KPIs to independent SQL, execute all six pivots, repeat setup
-and complete one humidity workflow. They change demo state. Set
+and apply the pending recommendations. Use a disposable demo for these writes. Set
 `BR_VERIFY_LIVE=1` for a strict network fetch that forbids replay fallback.
 [Online demo recipe](docs/online-demo.md) covers Caddy authentication and resets;
 no public demo has been deployed by this change.
@@ -203,23 +201,24 @@ process replay and explicit performance budgets. `scripts/benchmark.py --full-lo
 also measures full decision evaluation at each requested order count. All
 benchmark cases run serially; no database, browser or network is required.
 
-## Bonus table
+## Bonus Table
 
-This is an evidence checklist, not a claim that points have been awarded.
+The rows marked + link to the implementation and a way to check it.
 
-| Bonus | How we qualify | Link |
-| --- | --- | --- |
-| Survey | Completion pending | TBD |
-| Own dataset | Deterministic hourly weather scenario; CrunchCo remains the supplied base | [Extension fixtures](data/extensions/README.md) |
-| Docker | SCO and gateway with automatic setup and application readiness | [Compose](docker-compose.yml) |
-| IPM | Local package load invokes the same setup lifecycle; registry publication pending | [Manifest](module.xml), [verification](docs/ipm.md) |
-| Online demo | Hosting recipe prepared; deployment pending | [Recipe](docs/online-demo.md) |
-| Embedded Python | Typed CSV mapping, business rules, weather normalization inside IRIS | [Python package](src/python/basketready) |
-| BI visualization | Six native IRIS BI pivots and a dashboard | [Dashboard XML](data/extensions/warehouse-dashboard.xml) |
-| Community Idea | TBD | TBD |
-| SCO bug reports | Links pending; no submission claimed | TBD |
-| Articles | Pending | TBD |
-| Video | Pending, five-minute script prepared | [Walkthrough](docs/judges-script.md) |
+| Bonus Title | Proof | Added |
+| --- | --- | :---: |
+| Build Your Own Dataset | Our [lot zones, component sensitivity, substitute recipes and hourly weather](data/extensions/README.md) determine which lots need inspection and which baskets Sam can pack. [Input files](data/extensions) | + |
+| Business Intelligence Visualization | The [warehouse dashboard](docs/img/warehouse.png) runs in IRIS BI. No external BI bonus claimed. | |
+| Embedded Python | The [SCO REST service](src/cls/BasketReady/API/REST.cls) runs [packing calculations](src/python/basketready/packplan.py) inside IRIS. Compare the plan before and after the [inspection](docs/judges-script.md). | + |
+| Docker Container Usage | [Compose](docker-compose.yml) starts SCO and the gateway. Follow the [setup](#run-with-docker-path-a) and [one-minute walkthrough](#the-60-second-judge-path) to release inspected lots and print a pick list. | + |
+| IPM Package Deployment | Local [package installation](docs/ipm.md) only. | |
+| Online Demo | | |
+| Implement an InterSystems Community Idea | [DPI-I-767](https://ideas.intersystems.com/ideas/DPI-I-767). The [interactive explorer](docs/api-docs.md) generates OpenAPI from compiled routes. Sam's team can test which lot a scanner should pick using `GET /v1/lots/next` without maintaining a separate API specification. | + |
+| Find a Bug in Supply Chain Orchestrator | | |
+| Complete the Survey | | |
+| First Article on Developer Community | | |
+| Second Article on Developer Community | | |
+| Video | | |
 
 ## Troubleshooting
 
@@ -227,6 +226,9 @@ This is an evidence checklist, not a claim that points have been awarded.
   forced `ChangePassword` flag for the image's demo users `SuperUser` and `_SYSTEM`.
   It does not change passwords. If credentials were customized, set matching
   `BR_SCO_USERNAME`/`BR_SCO_PASSWORD`; an old browser login may also need clearing.
+- **Repeated sign-ins return 503:** the Community Edition has limited license
+  capacity. Use **Sign out** before closing a demo browser and check the SCO log
+  for a license limit message. Wait for old sessions to expire.
 - **Port conflict:** `export BR_WEB_PORT=52782 BR_SUPERSERVER_PORT=1982`, then
   `docker compose up -d` and `bash scripts/wait-ready.sh`. Use the printed URL.
 - **Unhealthy or timeout:** inspect `docker compose logs sco webgateway` and

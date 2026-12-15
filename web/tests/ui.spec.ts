@@ -1,4 +1,13 @@
-import { test, expect } from "@playwright/test";
+import { test as base, expect } from "@playwright/test";
+
+// An existing isolated Chromium may be supplied instead of launching one per worker.
+const test = process.env.BR_CDP ? base.extend({
+  browser: [async ({ playwright }, use) => {
+    const browser = await playwright.chromium.connectOverCDP(process.env.BR_CDP!);
+    await use(browser);
+    await browser.close();
+  }, { scope: "worker" }],
+}) : base;
 
 test("desktop plan, stale decision, refreshed numbers, graph and print list", async ({
   page,
@@ -278,13 +287,13 @@ test('Monday headline and four decision types use the unified routes', async ({ 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/?scenario=monday');
   await expect(page.locator('#clock')).toContainText('Monday, Dec 14 - data as of Friday, Dec 11 close');
-  await expect(page.locator('.headline > div')).toHaveCount(5);
+  await expect(page.locator('.headline > div')).toHaveCount(3);
   await expect(page.locator('.headline')).toContainText('$134,890.75');
   await expect(page.locator('[data-blocker]')).toHaveCount(4);
   await page.screenshot({ animations: "disabled", path: 'screenshots/fixtures/monday-headline.png' });
   for (const [kind, label] of [
     ['shortage', 'Not enough to pack'], ['waste', 'Will expire before it ships'],
-    ['buying', 'Order arrives when we cannot use it'], ['humidity', 'Damp warehouse'],
+    ['buying', 'Order arrives when we cannot use it'], ['humidity', 'Humidity alert'],
   ]) {
     await page.locator(`[data-blocker="REVIEW-${kind}"]`).click();
     await expect(page.locator('#blocker-content > .decision-kind')).toHaveText(label);
@@ -357,4 +366,88 @@ test('unified detail falls back only on 404 while writes keep the new endpoint',
   const response = page.waitForResponse(r => r.url().includes('/decisions/REVIEW-buying/decide'));
   await page.locator('[data-decide="A"]').click();
   expect((await response).status()).toBe(409);
+});
+
+test("later decisions stay ranked, filterable and stable on a scrolled queue", async ({ page, request }) => {
+  const plan = await (await request.get("/api/basketready/v1/pack-plan")).json();
+  const first = plan.blockers[0];
+  const rows = Array.from({length: 17}, (_, i) => ({
+    ...first, rank: i+1, netValue: 2000-i, valueAtRisk: i*500,
+    issueUid: i === 16 ? first.issueUid : "ROW-" + i, type: i === 16 ? "shortage" : "buying",
+  }));
+  plan.decisionCounts = {total: rows.length};
+  plan.decisions = rows.slice(0,10);
+  await page.route("**/pack-plan", route => route.fulfill({json:plan}));
+  await page.route("**/decisions?*", route => {
+    expect(new URL(route.request().url()).searchParams.get("offset")).toBe("10");
+    return route.fulfill({json:{total: rows.length, decisions:rows.slice(10), planVersion:plan.planVersion}});
+  });
+  await page.goto("/");
+  const buttons = page.locator("[data-blocker]");
+  await expect(buttons).toHaveCount(17);
+  await expect(buttons.first()).toContainText("#1 · Buying");
+  await buttons.last().scrollIntoViewIfNeeded();
+  const position = () => page.locator("#queue").evaluate(el=>[el.scrollTop,window.scrollY]);
+  const before = await position();
+  expect(before[0]).toBeGreaterThan(80);
+  await buttons.last().click();
+  await expect(page.locator(".option").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(buttons.last()).toBeFocused();
+  expect(await position()).toEqual(before);
+  await page.selectOption("#decision-filter","shortage");
+  await expect(buttons).toHaveCount(1);
+  await expect(buttons.first()).toContainText("#17 · Shortage");
+});
+
+test("inconsistent decision pages cannot be combined or used to write", async ({ page, request }) => {
+  const plan = await (await request.get("/api/basketready/v1/pack-plan")).json();
+  plan.decisions = [plan.blockers[0]];
+  plan.decisionCounts = {total: 2};
+  await page.route("**/pack-plan", route => route.fulfill({json:plan}));
+  await page.route("**/decisions?*", route => route.fulfill({json:{total:2, decisions:[plan.blockers[1]], planVersion:"changed"}}));
+  await page.goto("/");
+  await expect(page.locator("#queue-status")).toContainText("queue changed");
+  await expect(page.locator("[data-blocker]")).toHaveCount(1);
+  await page.locator("[data-blocker]").click();
+  await expect(page.locator("[data-decide]").first()).toBeDisabled();
+});
+
+test("recipe to lot lookup, pick filters, temporary marks and scroll stability", async ({ page }) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/");
+  await page.locator(".basket-card summary").first().click();
+  await page.locator('[data-lot="PART004"]').first().click();
+  await expect(page.locator("#lot-result")).toContainText("Pick GB-1208");
+  await page.locator('[data-view="pick"]').click();
+  const search = page.locator("#pick-search");
+  await search.fill("PART001");
+  await expect(page.locator(".zone:visible")).toHaveCount(1);
+  const mark = page.locator(".zone:visible input:visible").last();
+  await mark.scrollIntoViewIfNeeded();
+  const top = await page.evaluate(()=>window.scrollY);
+  expect(top).toBeGreaterThan(80);
+  await mark.check();
+  expect(await page.evaluate(()=>window.scrollY)).toBe(top);
+  await expect(page.locator("#pick-count")).toContainText("1 of");
+  await search.fill("no matches");
+  await expect(page.locator("#print")).toBeDisabled();
+  await search.clear();
+  await expect(page.locator("#print")).toBeEnabled();
+  await expect(page.locator(".zone input:checked")).toHaveCount(1);
+  await page.selectOption("#pick-zone","1");
+  await expect(page.locator(".zone:visible")).toHaveCount(1);
+});
+
+test("comparison accumulates fractional forecasts before rounding and responds to the selected date", async ({page})=>{
+  await page.route("**/simulate?*", route => {
+    const policy = new URL(route.request().url()).searchParams.get("policy");
+    const days = [11,12,13].map(day => ({date: "2026-12-"+day,basketsPacked:0,expectedBasketsPacked:policy==="none"?0:.45}));
+    return route.fulfill({json:{days,policy}});
+  });
+  await page.goto("/");
+  await expect(page.locator("#compare-output")).toContainText("1 with vs 0 without");
+  await page.locator("#compare-date").press("Home");
+  await expect(page.locator("#compare-output")).toContainText("0 with vs 0 without");
+  await expect(page.locator("#compare-label")).toContainText("Dec 11");
 });

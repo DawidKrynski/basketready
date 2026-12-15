@@ -88,7 +88,7 @@ Drill-through fails for a supported custom object even though its data endpoint 
 
 ## Suggested fix
 
-Dispatch custom-object listings through the generic custom data API implementation instead of assuming that SC.Core.API.Data.<Object>ApiImpl exists.
+Dispatch custom-object listings through the generic custom data API implementation instead of assuming that `SC.Core.API.Data.<Object>ApiImpl` exists.
 
 ## Workaround
 

@@ -6,10 +6,8 @@ in the [README](../README.md). Open
 if configured differently. Sign in with the local demo account from the README.
 The checked-in static bundle is installed by setup; Node is not needed in SCO.
 
-This path follows the shipped screen and source contracts. It was reviewed
-statically and covered by lightweight unit tests during the current audit.
-A fresh SCO installation and browser walkthrough were not run during that audit.
-Do not treat old screenshots or synthetic fixtures as current warehouse totals.
+The numbers below come from a fresh SCO CE 2026.1-1.7.3 installation with
+the supplied replay. Use the actual numbers on screen if decisions already exist.
 
 ## 0:00-0:45 - What can Sam pack on Monday?
 
@@ -18,25 +16,31 @@ source snapshot. Show packable baskets, this week's demand and the three money
 exposures. Explain that existing stock loss is at cost, unnecessary purchases are
 cash commitments, and late-order exposure is sales value. They are not additive.
 
-Show a basket's shortfall and expand **Why this basket is short**. Shared components
+Expand **Classic Holiday Cookie Basket** and check the gingerbread shortage. Shared components
 are allocated once. Receipts expected later are planning supply, not today's picks.
 
 ## 0:45-2:00 - Turn a cause into a decision
 
-Open an available row under **Decisions to review**. Read **What needs attention**,
-**Where the impact lands**, the alternatives, their costs and recovered value.
-A recommendation compares the shared plan, including other baskets that consume
-the same component. Approved replacements use their own BOM quantities.
+Choose **Review action**. The shortcut highlights the recommended action
+with the largest estimated basket gain. The full queue ranks by estimated net
+benefit in dollars. Filter by **Shortage** to see a delivery decision below the
+first ten, or **Humidity** to distinguish the two daily alerts by date.
 
-For humidity, explain that outdoor weather is an inspection proxy. Held stock
-requires an inspection/dry-zone workflow; a financial recommendation does not
-certify food quality. Promotion and donation still require operational acceptance.
+Open the December 14 alert. Outdoor humidity prompts inspection. Only release
+lots that pass an indoor inspection. On a disposable demo, assume the check
+passed and choose **Decide A**. This commits the native SCO action and refreshes
+the plan. Compare the receipt with the previous plan.
 
-On a disposable demo, choose **Decide** once. This writes a native SCO action,
-then refreshes the plan. Expected receipts cannot create physical reservations.
-If the response is uncertain or the refresh fails, the screen requires a fresh
-plan read before another action, including after closing and reopening the panel.
-A conflict requires reviewing current options and choosing again.
+| Measure | Before | After |
+| --- | ---: | ---: |
+| Ready today, including forecast | 109 | 266 |
+| Baskets covered through December 21 | 482 | 789 |
+| Store orders fully covered by December 21 | 63 of 123 | 123 of 123 |
+| Unfilled demand value through December 21 | $36,739.26 | $22,040.35 |
+
+The action recovered an estimated 307 baskets by December 21. The change in
+today's readiness is smaller. Some demand is covered by later receipts. A covered
+order can still be late. The longer projection includes displacement of future demand.
 
 Completed decisions may disappear. A fresh demo may have different open decisions
 from the screenshots. Repeating setup preserves decisions; do not reset an
@@ -44,7 +48,7 @@ instance containing work you need to keep.
 
 ## 2:00-2:45 - Hand the warehouse a usable pick list
 
-Open **Today's pick list**. Show lot, quantity, basket, sales order and storage zone.
+Open **Today's pick list**. Filter by zone and component. Show the physical lot and quantity.
 Checkmarks are temporary annotations. Printing does not consume stock.
 
 Open **Lot lookup**, enter PART004 and choose **Find eligible lot**. Read the
@@ -55,7 +59,7 @@ lot remains, show that result instead of promising unavailable stock.
 
 ## 2:45-3:30 - Explain the policy comparison
 
-Return to **Pack plan** and read **Christmas outlook**. It compares a frozen
+Return to **Pack plan** and read **Packing outlook**. Move the date slider. It compares a frozen
 baseline under no actions and the recommended policy, through the dates shown.
 It is not a replay of the current user's sequence of decisions or accounting profit.
 
@@ -81,131 +85,23 @@ without rerunning the runtime checks on the actual instance.
 
 ## 4:30-5:00 - Leave a traceable result
 
-From the decision detail, use the native SQL and Visual Trace links. The detail
+Open a remaining decision and use the native SQL and Visual Trace links. The detail
 shows the issue UID; use it to inspect the corresponding `SC_Data.Issue` and
 analysis. The links open native tools, not a preselected record.
 
 Finish with the refreshed plan, the [engine assumptions](engine.md),
-[API contract](api-contract.md) and [contest audit](../KONKURS_AUDIT.md).
+[API contract](api-contract.md).
 The demonstration's outcome is a specific decision and its updated plan,
 not the sum of overlapping estimated savings.
 
-## Historical native BI verification
+## Native BI cross-check
 
-The following native BI measurements are from November 29, before the current
-pack-plan integration. They are retained as a verification reference, not current
-inventory or decision promises. Re-measure them after stock, holds or reservations
-change. Historical verification used port 52782; the README uses 52773.
-The local demo account is `SuperUser` / `SYS`. Default business date: 2026-12-11.
-These numbers were measured on SCO CE 2026.1-1.7.3, Linux amd64, on 2026-11-29.
-HTTP, pivot execution, SQL comparisons and workflow completion were tested.
-Visual click-through remains to be checked: the browser automation host was
-unavailable. Link names below are in the README; widget titles are from the
-imported and executed dashboard definition.
-
-### Historical warehouse snapshot
-
-Click **BasketReady Warehouse** in the README. Sign in if prompted. The title
-is **BasketReady Warehouse - business snapshot 2026-12-11**.
-Read these widgets:
-
-| Widget | Expected result |
-| --- | --- |
-| On-hand quantity expiring within 21 days (%) | 56.73%, from 69,660 / 122,783 units |
-| Late sales orders | 1,156 |
-| Booked revenue by product | Eight products, USD 361,968.39 total |
-| Latest warehouse humidity (%) | 50% at the business snapshot |
-| Daily peak humidity (%) | December 14 and 15 reach 92% |
-
-Say: "This is the December 11 snapshot. The 92% alerts are part of the future
-replay scenario, not today's measured weather. Revenue is booked line value."
-The SCO percentage Business KPI returns 57% for expiring stock because SCO
-rounds up; the dashboard calculated measure retains two decimals.
-
-### Historical supplier rates (task 1)
-
-Read **Supplier delivery lines on time (%)**. The denominator counts delivered
-shipment lines with PO/PO-line references, not entire orders.
-
-| Supplier | On time / delivered | Dashboard % | SCO Business KPI % |
-| --- | --- | --- | --- |
-| Cocoa Ridge Chocolatiers | 385 / 427 | 90.16 | 91 |
-| Golden Oven Bakery | 296 / 462 | 64.07 | 65 |
-| Harvest Hollow Nut Co. | 364 / 392 | 92.86 | 93 |
-| North Pole Confections | 460 / 489 | 94.07 | 95 |
-| Prairie Crunch Snacks | 252 / 414 | 60.87 | 61 |
-| Ribbon & Box Packaging | 409 / 418 | 97.85 | 98 |
-
-Say: "Prairie Crunch and Golden Oven are where I start. A delivery on its
-requested calendar day is on time, even if it arrives late in the evening."
-
-### Historical eligible lot (task 2)
-
-Return to the README and click **next lot for PART004**. The JSON returns:
-
-- `uid`: `7c6c1fec-05e8-4c04-864c-c1be8d6d942e`
-- `expirationDate`: `2027-01-04`
-- `available`: `93`
-
-Click **all lots** in the README to inspect `eligible` and `reason` on the older
-lots. Day 21 is excluded; the selected lot has 24 calendar days remaining.
-Availability subtracts reservations. A valid query with no eligible lot returns
-404; invalid item/date/threshold/location returns JSON 400.
-
-Say: "This is a packing rule backed by SCO inventory. It skips stock that
-would expire within the next three weeks, rather than choosing it just because
-it expires first."
-
-### Native humidity workflow alternative (task 3)
-
-Click **humidity issues** in the README. On a fresh demo there are two rows,
-for `HD-LOC-WARE-001-20261214` and `HD-LOC-WARE-001-20261215`. Their `uid` values
-are generated for each installation and are not fixed in this script.
-Open `/api/SC/scdata/v1/issues/<uid>` for either row. Read `latestAnalysis`:
-
-- Status is `workflow` before a decision.
-- Option A: **Move sensitive lots to the dry zone and inspect**, USD 531.74.
-- Option B: **Monitor only**, USD 0.
-- Exposure: 26,587 sensitive on-hand units. Stock value is unknown in the input,
-  so the estimate is handling cost at USD 0.02 per unit, not inventory value.
-
-Say: "The polling service sends weather through a Business Process and DTL.
-A daily SCO object feeds a Business KPI; its issue runs an analysis BPL and waits
-on a native workflow task. Choosing A records the decision; staff move the stock."
-
-As an alternative to the current decision button, the native REST action below
-can complete a pending issue copied from the response. This is a real write to
-the disposable demo:
-
-```bash
-export BR_BASE_URL=http://127.0.0.1:52773
-read -r -p 'Pending issue uid: ' ISSUE_UID
-curl --fail-with-body --user SuperUser:SYS \
-  --header 'Content-Type: application/json' \
-  --data '{"selectedOption":"A","comment":"Dry-zone handling and inspection selected."}' \
-  "$BR_BASE_URL/api/SC/scbi/v1/completeissueworkflow/$ISSUE_UID"
-```
-
-Reload its detail URL until `status` is `closed` and
-`latestAnalysis.actionTaken` is `A` (normally within seconds). The smoke suite
-already completes one workflow; choose the other pending row if it has run.
-Setup repetition does not reopen a completed issue. Use a fresh demo container
-when you need both pending choices again.
-
-### Native dashboard implementation (task 4)
-
-Click **BasketReady Warehouse** again. Point out that the six widgets are native
-IRIS BI pivots over SCO data, with an application-owned refresh task each minute.
-For implementation evidence, open the files linked in the README task table.
-There is no external dashboard client required.
-
-## Refresh verification after data changes
-
-Re-measure stock availability, expiring percentage, humidity exposure, handling
-cost and issue state if reservations or holds change. Re-measure packable baskets,
-shortfall, value at risk and simulation results; contract examples are placeholders.
-Supplier rates and booked revenue stay stable only if their source orders and
-shipments stay unchanged. Rerun the smoke suite before presenting current totals.
+At the default Monday business date the [dashboard](img/warehouse.png) reports
+73,117 out of 122,783 units expiring within 21 days, 1,171 late sales orders
+and $361,968.39 of booked sales lines. The replay peaks at 92% humidity.
+Prairie Crunch Snacks delivered 252 of 414 lines on time (60.87%).
+These are warehouse-wide measures. The packing plan has a shorter demand window.
+The smoke test checks the six pivots and compares the underlying counts to SQL.
 
 ## Four reproducible disruption demonstrations
 

@@ -279,7 +279,7 @@ def rank_decisions(data, decisions, start):
                 if '_affectedLines' in first and '_affectedLines' in b:
                     exposure = {r['lineId']: r for r in first['_affectedLines'] + b['_affectedLines']}
                     first['_affectedLines'] = list(exposure.values())
-                    first['affectedOrders'] = len({r['orderId'] for r in exposure.values()})
+                    first['affectedOrders'] = len({r['orderId'] for r in exposure.values() if r.get('source') != 'forecast'})
                     first['valueAtRisk'] = money(sum(r['value'] for r in exposure.values()))
                 # All expedite scenarios already evaluate the whole shared plan.
                 # Preserve distinct alternatives as choices, without duplicating the PO action.

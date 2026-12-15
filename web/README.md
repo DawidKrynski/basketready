@@ -5,13 +5,13 @@ no browser framework, chart library, remote fonts, analytics, or API keys.
 
 ## Open the live screen
 
-Start the UI worktree's own stack from the repository root:
+Start the demo stack from the repository root:
 
 ```sh
-BR_WEB_PORT=52785 BR_SUPERSERVER_PORT=1985 docker compose up -d
+docker compose up -d
 ```
 
-After setup, open **http://127.0.0.1:52785/basketready/index.html**. This stable
+After setup, open **http://127.0.0.1:52773/basketready/index.html**. This stable
 entry redirects to `/csp/pack/BasketReady.Home.cls`, which displays the native
 IRIS login form. Use the instance's configured account. The local image's demo
 account is `SuperUser` with password `SYS`. No credentials are in the bundle.
@@ -55,7 +55,7 @@ npm run build
 ```
 
 Keep the lockfile, sources, `entry/`, `iris/` and **`static/`** together.
-`static/` is the deployable minified bundle, about 43 KB uncompressed / 15 KB
+`static/` is the deployable minified bundle, about 57 KB uncompressed / 19 KB
 gzipped including HTML. Production builds contain no fixture adapter or JSON.
 No Node installation is required inside IRIS. Setup already calls
 `BasketReady.Install.WebUI.Install(appDir)`; it compiles `web/iris/*.cls` and
@@ -64,7 +64,7 @@ updates its application settings idempotently.
 To install changed classes manually from the repository root:
 
 ```sh
-BR_WEB_PORT=52785 BR_SUPERSERVER_PORT=1985 docker compose exec -T sco iris session IRIS -U SC <<'OS'
+docker compose exec -T sco iris session IRIS -U SC <<'OS'
 set sc=$system.OBJ.Load("/home/irisowner/basketready/src/cls/BasketReady/Install/WebUI.cls","ck")
 if sc { set sc=##class(BasketReady.Install.WebUI).Install("/home/irisowner/basketready") }
 write !,"WEB_INSTALL_OK=",$system.Status.IsOK(sc),!
@@ -72,12 +72,12 @@ halt
 OS
 ```
 
-Live development: `npm run dev` proxies `/api` and `/csp` to port 52785.
+Live development: `npm run dev` proxies `/api` and `/csp` to port 52773.
 Override with `BR_API_TARGET`. Sign in at
 `http://127.0.0.1:5178/csp/pack/BasketReady.Home.cls`, then visit the dev server
 root; API requests retain the `/csp/pack/` session cookie.
 
-## Review upcoming API shapes without IRIS
+## Review fixtures without IRIS
 
 ```sh
 cd web
@@ -99,26 +99,12 @@ The fixture server never enters the production build. Regenerate with:
 python web/fixtures/generate.py
 ```
 
-The checked-in API contract predates the parallel engine-v2 change. The UI uses
-the exact fields specified in that work order:
-
-- `planDate` and `snapshotDate` produce, for example,
-  **Monday, Dec 14 - data as of Friday, Dec 11 close**. Otherwise it shows `asOf`.
-- `headline`: `packReadyToday`, `basketsDueThisWeek`, `wasteValue`,
-  `unneededPoValue`, `valueAtRisk`. Missing/null values say **Not available**;
-  they do not become zero. `wasteUnits` is supported by the fixture shape.
-- `decisions` takes precedence even when empty; otherwise use `blockers`.
-  Common fields remain `issueUid`, `status`, `title`, `valueAtRisk`, `options`.
-- Types `shortage`, `waste`, `buying`, `humidity` have explicit plain-language
-  labels. Older `humidity-hold` maps to humidity; other old shortage reasons
-  retain shortage treatment.
-- With `decisions`, writes use `/decisions/{uid}/decide`. Detail reads first try
-  `/decisions/{uid}`, falling back to `/blockers/{uid}` only on HTTP 404 because
-  the work order guarantees the old detail route, not the new one. Writes are
-  never retried against an alternate route.
-- Missing affected-order lists and options render safely. Basket recovery is
-  omitted when an option does not report it. New option-specific money fields
-  can be added here once their final contract is available.
+The [API contract](../docs/api-contract.md) describes the live responses.
+The screen loads the top ten decisions first, then retrieves any additional
+pages using the same plan version. An inconsistent page invalidates writes.
+Type filters retain the original global rank. The action above the queue
+highlights the largest estimated gain in baskets among the recommendations.
+The queue ranks by estimated net benefit in dollars.
 
 ## Meaning and behavior
 
@@ -127,12 +113,12 @@ setting; use `BR_CLOCK_MODE=business npm run build` outside the demo. No busines
 logic reads the workstation date.
 
 Horizon demand includes overdue orders. Shortfall is due minus packable in the
-horizon. A basket awaiting receipts says **Waiting for usable stock**, even when
+horizon. A basket awaiting receipts says **Awaiting supply**, even when
 its horizon shortfall is zero. Pick lists include physical picks and existing
 reservations; checkmarks are temporary annotations, not stock movements.
 
 Decision values may overlap; do not add them to obtain the headline total.
-Negative recovery values remain visible. Counts round to at most two decimal
+Filter picks by zone, component, lot or order. The printout includes visible lines only. Counts round to at most two decimal
 places; money shows cents when needed. Large values and long names wrap.
 
 The impact graph groups columns larger than four nodes into three nodes plus
@@ -182,7 +168,7 @@ From `web/`:
 npm run build
 npm run test:unit
 npm test
-BR_BASE_URL=http://127.0.0.1:52785 npm run test:live
+BR_BASE_URL=http://127.0.0.1:52773 npm run test:live
 ```
 
 `npm run test:unit` runs 39 HTTP client and decision-state tests with Node's built-in runner,
@@ -195,55 +181,21 @@ after a failed manual refresh; these browser checks are separate from unit tests
 `BR_CHROMIUM` may select an existing Chromium binary. Live tests use the local
 demo account above, or `BR_SCO_USERNAME` / `BR_SCO_PASSWORD` from the environment.
 They start with an empty browser context and no HTTP credentials. The full test
-**completes one native decision**, checks changed plan version and risk, checks
+**completes one native decision** on a fresh replay, checks changed plan version and risk, checks
 cookie-only requests, blocked writes without the request header, and logout.
 It requires an open decision, so do not rerun it on a resolved demo expecting
 another action. To refresh screenshots and verify login/logout without changing
 business state:
 
 ```sh
-BR_BASE_URL=http://127.0.0.1:52785 BR_CAPTURE_ONLY=1 npm run test:live
+BR_BASE_URL=http://127.0.0.1:52773 BR_CAPTURE_ONLY=1 npm run test:live
 ```
 
-Six images in `screenshots/` come from the live stack. The current captures show
-state after the accepted recovery decision, including zero open blockers.
-`npm test` writes only to `screenshots/fixtures/`, including the four upcoming
-decision types. Fixture screenshots cannot overwrite live captures.
+Use `BR_CDP` to connect the browser tests to an isolated local Chromium
+debugging endpoint. Each test uses a new browser context.
 
-Historical UI verification before the engine/resilience integration:
-
-- Build: TypeScript and Vite pass; no extra production dependencies.
-- `uvx pytest -q tests`: **96 passed**.
-- `npm test`: **12 passed**, including both themes, 390px/1440px, keyboard focus,
-  409, uncertain writes, four decision types, headline/date fallback, 30 decisions,
-  1/30 graph orders, long labels, large/small/unknown values and text contrast.
-- Full live browser: **passed**. `BR-BLK-PART002-20261211`, option A, created
-  **765 reservations / 765 pick lines**; value at risk **$419.88 -> $0**.
-  Logout denied both reads and writes with HTTP 401.
-- Reinstallation and the read-only capture/login/logout pass on the resolved
-  stack. Setup rerun preserved the decision and reservations.
-
-Shared acceptance from the repository root:
-
-```sh
-UV_CACHE_DIR=/tmp/br-ui2-uv UV_TOOL_DIR=/tmp/br-ui2-uv-tools uvx pytest -q tests
-BR_WEB_PORT=52785 BR_SUPERSERVER_PORT=1985 BR_BASE_URL=http://127.0.0.1:52785 bash tests/smoke.sh
-```
-
-The unmodified shared smoke **fails at `tests/smoke.py:136` after reservations**.
-Its SQL uses `quantity-IFNULL(quantityReserved,0)`. On this IRIS image,
-`IFNULL(12,0)` returns NULL, whereas `COALESCE(12,0)` returns 12. Consequently the
-SQL skips partly reserved eligible lots although the FEFO API correctly returns
-them. `PART004` had 50 units, 12 reserved, and correctly returned 38 available.
-This is a test/query mismatch, not a newly established SCO defect.
-
-A diagnostic run replacing only those two IFNULL expressions with COALESCE
-**in memory**, without editing shared tests, passed all runtime smoke checks:
-six pivots, KPI/SQL comparisons, setup idempotency, native closed issues, FEFO,
-picks and both simulations. `/pack-plan` took **0.117 s** in that run. The
-canonical smoke still needs that two-expression correction in its owning work
-order. No inventory or reservations were reset to hide the failure.
-
-The UI stack remains running on ports 52785/1985. Engine-v2 live data and the
-platform's restricted `sam` role require integration acceptance after merge;
-only their UI contract compatibility is covered here.
+The [live screenshots](screenshots/) show a fresh installation. The
+[decision view](screenshots/desktop-decision.png) shows the inspection workflow.
+The synthetic cases under `screenshots/fixtures/` are separate. Browser tests
+cover stale data, uncertain writes, queue pagination, scrolling, filtering,
+lot lookup, print layout, themes and fractional forecast accumulation.

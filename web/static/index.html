@@ -9,27 +9,43 @@
       content="CrunchCo's daily packing plan: what can ship, what is blocked, and what to do next."
     />
     <title>Monday Pack Plan | BasketReady</title>
-    <script type="module" crossorigin src="./assets/index-hzd64umD.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-DVQmQuWm.css">
+    <script type="module" crossorigin src="./assets/index-JFMvZxm_.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DyQZQEUM.css">
   </head>
   <body>
     <a class="skip" href="#main">Skip to pack plan</a>
     <header class="masthead">
       <a class="brand" href="/basketready/index.html"
-        ><span class="brand-mark" aria-hidden="true">B</span> BasketReady
-        <span class="brand-sub">/ CrunchCo</span></a
+        ><svg
+          class="brand-mark"
+          viewBox="0 0 36 36"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.6"
+          stroke-linejoin="round"
+          stroke-linecap="round"
+        >
+          <path d="M4 14h28l-4 16H8zM10 14l6-9m4 0 6 9M13 21l4 4 7-7" />
+        </svg>
+        BasketReady <span class="brand-sub">CrunchCo Distribution</span></a
       ><button id="theme" type="button" aria-label="Switch to dark theme">
         Dark theme
       </button>
-      <a id="logout" href="/csp/pack/BasketReady.Home.cls?CacheLogout=end">Sign out</a>
+      <a id="logout" href="/csp/pack/BasketReady.Home.cls?CacheLogout=end"
+        >Sign out</a
+      >
     </header>
     <main id="main" tabindex="-1">
       <div class="page-heading">
         <div>
-          <p class="eyebrow">WAREHOUSE / DAILY BRIEF</p>
+          <p class="eyebrow">WAREHOUSE OPERATIONS</p>
           <h1>Monday Pack Plan</h1>
         </div>
-        <p id="clock">Loading business clock...</p>
+        <div class="context">
+          <p id="clock">Loading business clock...</p>
+          <div id="indicators"></div>
+        </div>
       </div>
       <div id="notice" role="status" aria-live="polite"></div>
       <section id="overview" aria-label="Packing outlook" aria-busy="true">
@@ -42,7 +58,24 @@
           Today's pick list</button
         ><button type="button" data-view="lots" aria-pressed="false">
           Lot lookup</button
-        ><button id="refresh" type="button">Refresh</button>
+        ><a
+          class="bi"
+          target="_blank"
+          rel="noopener"
+          href="/csp/basketready/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=BasketReady/Warehouse.dashboard"
+          >IRIS BI <span aria-hidden="true">&#8599;</span></a
+        >
+        <button id="refresh" type="button" aria-label="Refresh">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <path d="M20 5v6h-6M20 11a8 8 0 1 0-2 7" /></svg
+          ><span>Refresh</span>
+        </button>
       </nav>
       <div id="workspace"></div>
       <footer>
@@ -57,7 +90,7 @@
     </main>
     <dialog id="blocker-dialog" aria-labelledby="blocker-title">
       <div class="dialog-top">
-        <span class="eyebrow">BLOCKER / DECISION</span
+        <span class="eyebrow">SCO DECISION</span
         ><button
           id="close-dialog"
           type="button"
@@ -66,8 +99,8 @@
           Close
         </button>
       </div>
-      <div id="blocker-content"></div>
       <div id="decision-status" role="status" aria-live="polite"></div>
+      <div id="blocker-content"></div>
     </dialog>
   </body>
 </html>

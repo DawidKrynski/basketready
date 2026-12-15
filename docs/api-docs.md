@@ -23,24 +23,16 @@ to the browser and the target application's settings.
 
 ## Installation in BasketReady
 
-Start the worktree's stack, then install the package:
+The [standard Docker setup](../README.md#run-with-docker-path-a) installs
+RESTDocs automatically. [BasketReady.Setup](../src/cls/BasketReady/Setup.cls)
+loads the classes and calls [the installer](../src/cls/BasketReady/Install/Docs.cls).
 
-```sh
-BR_WEB_PORT=52783 BR_SUPERSERVER_PORT=1983 docker compose up -d
-BR_WEB_PORT=52783 BR_SUPERSERVER_PORT=1983 bash scripts/install-docs.sh
-```
-
-The script runs after BasketReady's initializer has completed. For the final
-integrated setup, call this after `Setup` loads `src/cls` and check its status:
-
-```objectscript
-set sc=##class(BasketReady.Install.Docs).Run(appDir)
-```
-
-`Setup.cls` and `BasketReady.API.REST` are deliberately unchanged in this
-package. Until the setup call is integrated, rerun the install script after
-recreating the stack. Existing and newly merged BasketReady routes are
-discovered from compiled metadata without editing RESTDocs.
+Open the [local explorer](http://127.0.0.1:52773/api/docs/?app=%2Fapi%2Fbasketready)
+and sign in with the local demo account. Expand `GET /v1/summary` and choose
+**Try it out**, then **Execute**. Look for the plan date and humidity exposure.
+To test a warehouse scanner integration, try `GET /v1/lots/next` with an item
+from the pick list. The response identifies the next eligible lot or explains
+why no lot qualifies.
 
 ## Reuse in another project
 

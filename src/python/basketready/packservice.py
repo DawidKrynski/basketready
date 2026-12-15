@@ -117,8 +117,10 @@ def valid_plan_cache(value, fingerprint, as_of, horizon):
         if blocker['type'] not in ('shortage', 'humidity'):
             continue
         if not matches_cache(blocker, dict(locationIds=[str], componentLocations=dict,
-            _affectedLineIds=[str], _affectedLines=[dict(lineId=str, orderId=str, value=number)],
+            _affectedLineIds=[str], _affectedLines=[dict(lineId=str, orderId=str, source=str, value=number)],
             affectedOrderList=[dict(lineId=str)])):
+            return False
+        if blocker['type'] == 'humidity' and not isinstance(blocker.get('alertDate'), str):
             return False
         if not all(isinstance(component, str) and matches_cache(locations, [str])
                    for component, locations in blocker['componentLocations'].items()):
@@ -235,7 +237,8 @@ def graph(data, result, component, uid):
         missing = r['qty'] - result['_allocation']['packed'][r['uid']]
         if missing <= 0 or r['uid'] not in affected_lines:
             continue
-        entry = grouped.setdefault(r['orderId'], dict(value=0, baskets=set()))
+        label = 'Forecast ' + r['due'] if r.get('source') == 'forecast' else r['orderId']
+        entry = grouped.setdefault(r['orderId'], dict(value=0, baskets=set(), label=label))
         entry['value'] += missing * r['unitValue']; entry['baskets'].add(r['basket'])
         nodes[r['basket']]['value'] += missing * r['unitValue']
         for component, _ in result['_allocation']['recipes'].get(r['basket'], []):
@@ -250,7 +253,7 @@ def graph(data, result, component, uid):
     rows = sorted(grouped.items(), key=lambda kv:(-kv[1]['value'], kv[0]))
     for oid, r in rows[:20]:
         key = 'order:' + oid
-        nodes[key] = dict(id=key, type='order', label=oid, value=round(r['value'],2))
+        nodes[key] = dict(id=key, type='order', label=r['label'], value=round(r['value'],2))
         for basket in sorted(r['baskets']):
             edges.append(dict(**{'from':basket}, to=key, label='unfilled'))
         edges.append(dict(**{'from':key}, to='value', label='at risk'))
@@ -433,6 +436,8 @@ def with_humidity(data, result):
             continue
         affected_locations = {(lot['component'], lot.get('location', 'LOC-WARE-001')) for lot in held}
         b = deepcopy(blockers[0]); b['issueUid'] = uid; b['type'] = 'humidity'
+        b['alertDate'] = min(day(h['from']) for lot in held for h in lot['holds']
+                             if h.get('issueUid') == uid and active(h)).isoformat()
         b['title'] = 'Inspect moisture-sensitive lots in exposed zones'
         b['rootCause'] = 'Native daily humidity alert affects dock and ambient lots. Outdoor weather is an inspection proxy.'
         b['relatedComponentIds'] = components
@@ -445,14 +450,15 @@ def with_humidity(data, result):
             missing = row['qty'] - result['_allocation']['packed'][row['uid']]
             if missing > 0 and row['uid'] in blocked_lines and any((c, row.get('location', 'LOC-WARE-001')) in affected_locations
                                    for c, _ in result['_allocation']['recipes'][row['basket']]):
-                affected.append(dict(lineId=row['uid'], orderId=row['orderId'], customer=row.get('customer', ''), basket=row['basket'],
-                    qty=missing, requestedShipDate=row['due'], value=round(missing*row['unitValue'], 2)))
+                affected.append(dict(lineId=row['uid'], orderId=row['orderId'], source=row.get('source', 'orders'), customer=row.get('customer', ''), basket=row['basket'],
+                    qty=missing, requestedShipDate=row['due'], value=missing*row['unitValue']))
         b['_affectedLineIds'] = sorted(r['lineId'] for r in affected)
-        b['_affectedLines'] = [{k: r[k] for k in ('lineId', 'orderId', 'value')} for r in affected]
+        b['_affectedLines'] = [{k: r[k] for k in ('lineId', 'orderId', 'source', 'value')} for r in affected]
         b['affectedBaskets'] = sorted({r['basket'] for r in affected})
-        b['affectedOrders'] = len({r['orderId'] for r in affected})
+        sales = [r for r in affected if r['source'] != 'forecast']
+        b['affectedOrders'] = len({r['orderId'] for r in sales})
         b['valueAtRisk'] = round(sum(r['value'] for r in affected), 2)
-        b['affectedOrderList'] = sorted(affected, key=lambda r:(-r['value'], r['orderId'], r['basket']))[:50]
+        b['affectedOrderList'] = sorted(sales, key=lambda r:(-r['value'], r['orderId'], r['basket']))[:50]
         b['impact'] = f"{sum(r['qty'] for r in affected):,.0f} unfilled baskets exposed to this humidity event; overlaps component blockers."
         # The full shared plan is evaluated for each action; overlapping risks are not additive.
         b['options'] = options(data, b, start, result['horizonDays'], result['totals'], held, [],

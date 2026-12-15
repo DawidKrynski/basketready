@@ -1,17 +1,12 @@
-# Planned screenshots
+# Demo screenshots
 
-Capture the running application at the default business date, after readiness.
-Keep credentials and host-specific details out of the frame. PNG files are
-intentionally pending visual capture; do not substitute illustrations.
+[Monday plan](../../web/screenshots/desktop-plan.png) ·
+[Inspection decision](../../web/screenshots/desktop-decision.png) ·
+[Pick list](../../web/screenshots/desktop-pick-list.png) ·
+[Lot lookup](../../web/screenshots/phone-lot-dark.png) ·
+[Policy comparison](../../web/screenshots/desktop-outlook.png)
 
-| Placeholder | Capture |
-| --- | --- |
-| `warehouse.png` | All six native BI widgets and the dashboard title |
-| `supplier.png` | Six suppliers and their precise on-time rates |
-| `fefo.png` | PART004 selected lot plus excluded earlier lots |
-| `humidity-workflow.png` | Native analysis, options A/B, handling estimate and status |
-| `production.png` | Weather Service -> Process -> DTL and humidity analysis/workflow items |
+The native dashboard below uses the six IRIS BI pivots on the December 14 demo.
+The supplied data snapshot is from December 11.
 
-After the pack-plan UI is integrated, add its overview and decision screen and
-update the judge script against the resulting stack. Capture filenames here
-are a checklist, not evidence that the images already exist.
+![BasketReady Warehouse in IRIS BI](warehouse.png)

@@ -4,7 +4,14 @@ export interface Option {
   description: string;
   costImpact: number;
   savedValue?: number;
+  netValue?: number;
+  cashDeferred?: number;
+  cashSaved?: number;
+  movedUnits?: number;
+  recoveredUnits?: number;
+  tradeOff?: string;
   savedBaskets?: number;
+  horizonBasketChange?: number;
   recommended: boolean;
 }
 export interface Blocker {
@@ -17,8 +24,26 @@ export interface Blocker {
   affectedOrders: number;
   valueAtRisk: number;
   options: Option[];
+  alertDate?: string;
+  rank?: number;
+  netValue?: number;
+  purchaseOrderIds?: string[];
+  units?: number;
 }
 export interface BlockerDetail extends Blocker {
+  lines?: {
+    purchaseOrderId: string;
+    arrival: string;
+    quantity: number;
+    needed: number;
+    unneeded: number;
+  }[];
+  lots?: {
+    lotUid: string;
+    expirationDate: string;
+    units: number;
+    value: number | null;
+  }[];
   rootCause: string;
   impact: string;
   affectedOrderList: {
@@ -65,6 +90,13 @@ export interface Plan {
   snapshotDate?: string;
   headline?: Headline;
   decisions?: Blocker[];
+  decisionCounts?: { total: number };
+  demand?: {
+    openOrders: number;
+    forecastNet: number;
+    horizonEnd: string;
+    throughHorizon?: { horizonEnd: string };
+  };
   asOf: string;
   horizonDays: number;
   planVersion: string;
@@ -109,6 +141,7 @@ export interface Simulation {
   days: {
     date: string;
     basketsPacked: number;
+    expectedBasketsPacked?: number;
     ordersShippedOnTime: number;
     ordersLate: number;
     valueShippedOnTime: number;

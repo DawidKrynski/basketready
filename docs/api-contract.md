@@ -87,7 +87,9 @@ Shortage options expose `horizonBasketChange`; negative-volume choices have a
   retains each component's affected warehouses. Exposure and order counts use
   distinct sales lines before the top-50 detail limit; detail rows include `lineId`
   so separate lines of the same product and order remain distinct.
-- Humidity: reused native daily humidity Issue, two choices, optional
+  Forecast demand contributes to shortage value but is excluded from
+  `affectedOrders` and `affectedOrderList`. Graph labels identify forecast demand.
+- Humidity: reused native daily humidity Issue with `alertDate`, two choices, optional
   `relatedComponentIds` and `componentLocations`. Inspection/release affects exposed lots.
 - Waste: Product Issue `BR-WST-<component>-<YYYYMMDD>`, with `units`, `lots[]`.
   A prioritizes this week's baskets (`recoveredUnits`); B short-dated promotion;
@@ -129,7 +131,8 @@ Native workflow may return 409 `workflow-not-ready` or `decision-in-progress`.
   Uses the planner's stock projection and excludes active humidity holds;
   dry-room stock and inspected/released lots remain subject to shelf-life checks.
   No eligible next lot returns 404 with `lot:null`, `skipped`, `error`, `message`.
-- `GET /summary`: six native KPIs and `humidityExposure`; optional `asOf` must
+- `GET /summary`: six native KPIs, `humidityExposure` and weather provenance
+  (`weather.source`, `weather.observedAt`, `weather.stale`). Optional `asOf` must
   equal the configured plan date. Invalid or unsupported dates return 400.
 - `GET /pick-list`: `asOf`; `{snapshotDate,planDate,lines,planVersion}`. Physical
   real-order picks only, ordered by zone/component; includes existing reservations.

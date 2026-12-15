@@ -93,7 +93,7 @@ ClassMethod SummaryJSON(asOf As %String) As %String [ Language = python ]
         sys.path.insert(0, app_path)
     import json
     from basketready.install import api, kpis
-    from basketready.runtime import today, impact
+    from basketready.runtime import today, impact, weather_status
     from basketready.packservice import parameters, APIError
     try:
         stamp, _ = parameters(asOf, '7')
@@ -106,7 +106,9 @@ ClassMethod SummaryJSON(asOf As %String) As %String [ Language = python ]
         name = definition["name"]
         dimension = {"BR_SupplierOnTime": "supplier", "BR_RevenueByProduct": "product"}.get(name)
         values[name] = api("/api/SC/scbi/v1/kpi/values/" + name + ("?expandDimension=" + dimension if dimension else ""))
-    return json.dumps(dict(status=200, body={"asOf": today(), "planDate": today(), "snapshotDate": str(iris.cls("BasketReady.Clock").SnapshotISO()), "kpis": values, "humidityExposure": impact("LOC-WARE-001")}))
+    weather = weather_status()
+    provenance = {key: weather.get(key) for key in ("source", "observedAt", "stale")}
+    return json.dumps(dict(status=200, body={"weather": provenance, "asOf": today(), "planDate": today(), "snapshotDate": str(iris.cls("BasketReady.Clock").SnapshotISO()), "kpis": values, "humidityExposure": impact("LOC-WARE-001")}))
 }
 ClassMethod Decisions() As %Status { quit ..Pack("decisions") }
 ClassMethod PackPlan() As %Status { quit ..Pack("plan") }

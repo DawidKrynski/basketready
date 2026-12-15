@@ -467,15 +467,16 @@ def plan(data, as_of, horizon=7, with_options=True):
         affected = sorted({r['basket'] for r in rows})
         blocker = dict(issueUid=f'BR-BLK-{component}-{start:%Y%m%d}', status='open', type='shortage', reason=reason,
             title=f"{names.get(component, component)} short for {len(affected)} basket types", componentId=component,
-            affectedBaskets=affected, affectedOrders=len({r['orderId'] for r in rows}), locationIds=sorted(locations),
+            affectedBaskets=affected, affectedOrders=len({r['orderId'] for r in rows if r.get('source') != 'forecast'}), locationIds=sorted(locations),
             componentLocations={component: sorted(locations)}, _affectedLineIds=sorted(r['uid'] for r in rows),
-            _affectedLines=[dict(lineId=r['uid'], orderId=r['orderId'], value=r['missing'] * r['unitValue']) for r in rows],
+            _affectedLines=[dict(lineId=r['uid'], orderId=r['orderId'], source=r.get('source', 'orders'), value=r['missing'] * r['unitValue']) for r in rows],
             valueAtRisk=money(sum(r['missing'] * r['unitValue'] for r in rows)), options=[],
             rootCause=f"Insufficient eligible {component} at {', '.join(sorted(locations))} after shared FEFO allocation through {end}.",
             impact=f"{sum(r['missing'] for r in rows):,.0f} unfilled baskets use this component; overlaps other blockers.",
             affectedOrderList=[dict(lineId=r['uid'], orderId=r['orderId'], customer=r.get('customer', ''), basket=r['basket'],
                 qty=r['missing'], requestedShipDate=r['due'], value=money(r['missing'] * r['unitValue']))
-                for r in sorted(rows, key=lambda r: (-r['missing']*r['unitValue'], r['uid']))[:50]])
+                for r in sorted((r for r in rows if r.get('source') != 'forecast'),
+                                key=lambda r: (-r['missing']*r['unitValue'], r['uid']))[:50]])
         for b in affected:
             if baskets[b]['bottleneck'] is None:
                 baskets[b]['bottleneck'] = dict(componentId=component, name=names.get(component, component),
