@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BasketReady | Monday packing replay</title>
+  <meta name="description" content="Explore a CrunchCo morning in two recorded SCO plans. Inspect lots, compare orders and check the warehouse pick list.">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="plans.js"></script>
+  <script defer src="replay.js"></script>
+</head>
+<body>
+  <header><div class="wrap bar">
+    <strong class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M4 14h28l-4 16H8zM10 14l6-9m4 0 6 9M13 21l4 4 7-7"/></svg>BasketReady</strong>
+    <a href="https://github.com/DawidKrynski/basketready#run-with-docker-path-a">Run on SCO</a>
+    <a class="download" href="https://github.com/DawidKrynski/basketready/archive/refs/heads/main.zip">Download ZIP ↓</a>
+  </div></header>
+  <main class="wrap">
+    <p class="label">CrunchCo warehouse / Monday, Dec 14, 2026</p>
+    <h1>Monday pack plan</h1>
+    <p class="intro">Explore two recorded InterSystems SCO plans. Changes stay in this tab. The Docker edition runs the full workflow.</p>
+    <noscript>Enable JavaScript for the replay, or use the Docker download above.</noscript>
+    <section class="morning" aria-label="Humidity inspection">
+      <div class="action">
+        <p class="label">Humidity alert / <span id="humidity"></span> outdoors</p>
+        <h2>Can we release the held lots?</h2>
+        <p>Moisture-sensitive stock affects <strong id="affected"></strong> store orders. Only release it if the indoor inspection passes.</p>
+        <div class="choices" role="group" aria-label="Inspection outcome">
+          <button type="button" id="hold" aria-pressed="true">Keep on hold</button>
+          <button type="button" id="release" aria-pressed="false">Inspection passed</button>
+        </div>
+        <p class="note" id="cost"></p>
+      </div>
+      <div class="plan" role="status" aria-atomic="true">
+        <p class="label" id="status"></p>
+        <p class="count"><strong id="now"></strong> ready today</p>
+        <div class="meter" aria-hidden="true"><i></i><i></i></div>
+        <p class="legend"><span id="later"></span><span id="missing"></span></p>
+        <div class="numbers">
+          <div><strong id="covered"></strong>Baskets by Dec 21</div>
+          <div><strong id="orders"></strong>Orders covered</div>
+          <div><strong id="risk"></strong>Unfilled demand</div>
+        </div>
+      </div>
+    </section>
+    <nav aria-label="Warehouse views">
+      <button type="button" aria-pressed="true" data-view="baskets">Baskets</button>
+      <button type="button" aria-pressed="false" data-view="lots">Lot lookup</button>
+      <button type="button" aria-pressed="false" data-view="picks">Pick list</button>
+      <button type="button" aria-pressed="false" data-view="suppliers">Suppliers</button>
+    </nav>
+    <section class="detail">
+      <div class="tools">
+        <h2 id="heading"></h2>
+        <label id="item-label" hidden>Component <select id="item"></select></label>
+        <label id="zone-label" hidden>Zone <select id="zone"><option value="">All zones</option></select></label>
+      </div>
+      <p class="note" id="explain" aria-live="polite"></p>
+      <div class="sheet" tabindex="0" role="region" aria-labelledby="heading">
+        <table aria-labelledby="heading"><thead></thead><tbody></tbody></table>
+      </div>
+    </section>
+    <footer>Dec 11 snapshot · Forecast included in capacity, excluded from picks. Coverage can include late orders. Values are estimates in USD.
+      <a href="https://github.com/DawidKrynski/basketready/blob/main/docs/judges-script.md">Reproduce both plans</a>
+      <a href="https://github.com/DawidKrynski/basketready/blob/main/data/crunchco/SOURCE.md">CrunchCo data</a>
+    </footer>
+  </main>
+</body>
+</html>
