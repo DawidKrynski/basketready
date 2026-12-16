@@ -1,0 +1,33 @@
+import { expect, test } from "@playwright/test";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+test("offline replay covers both real SCO outcomes without network access", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("request", r => { if (!r.url().startsWith("file:")) errors.push(r.url()); });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(pathToFileURL(resolve("replay/index.html")).href);
+  await expect(page.locator("#now")).toHaveText("109");
+  await expect(page.locator("tbody tr")).toHaveCount(8);
+  await page.getByText("Lot lookup").click();
+  await expect(page.locator(".next")).toContainText("2ab86b85");
+  await expect(page.locator("tbody")).toContainText("humidity hold");
+  await page.selectOption("#item", "PART002");
+  await expect(page.locator("#explain")).toContainText("No eligible lot");
+  await page.selectOption("#item", "PART004");
+  await page.getByText("Inspection passed").click();
+  await expect(page.locator(".next")).toContainText("dc6f93ce");
+  await expect(page.locator("#now")).toHaveText("266");
+  await expect(page.locator("#orders")).toHaveText("123 / 123");
+  await page.getByText("Pick list", { exact: true }).click();
+  await expect(page.locator("#explain")).toContainText("970");
+  await page.selectOption("#zone", "ambient");
+  await expect(page.locator("tbody tr").first()).toContainText("ambient");
+  await page.getByText("Suppliers").click();
+  await expect(page.locator("tbody tr").first()).toContainText("60.87%");
+  await page.getByText("Keep on hold").click();
+  await expect(page.locator("#orders")).toHaveText("63 / 123");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(errors).toEqual([]);
+});
