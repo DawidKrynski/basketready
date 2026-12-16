@@ -3,20 +3,37 @@
 **TL;DR:** BasketReady turns CrunchCo's orders, stock, supplier receipts and weather
 into a Monday packing plan on native InterSystems SCO. It explains shortages,
 compares actions, prepares FEFO picks and separates expiry loss, unnecessary
-purchasing and late-order sales exposure. Run the Docker steps below, then open
-[Monday Pack Plan](http://127.0.0.1:52773/basketready/index.html). No API key or
-frontend build is needed for the checked-in demo.
+purchasing and late-order sales exposure.
+
+**[Try the interactive replay](https://dawidkrynski.github.io/basketready/)** ·
+[Download the full SCO demo (ZIP)](https://github.com/DawidKrynski/basketready/archive/refs/heads/main.zip) ·
+[Five-minute walkthrough](https://github.com/DawidKrynski/basketready/blob/main/docs/judges-script.md)
+
+Open **Lot lookup** and switch between **Keep on hold** and **Inspection passed**.
+The gingerbread pick changes because the released stock is reserved for orders.
+Try PART002 for a component with no eligible lot in the starting plan.
+The replay uses two recorded SCO results and works offline by opening
+`web/replay/index.html` in the extracted ZIP. It makes no server calls.
+Use Docker for live decisions, the API explorer and native BI.
 
 ## Run with Docker (path A)
 
 ```bash
-git clone https://github.com/DawidKrynski/basketready.git
+(umask 022 && git clone https://github.com/DawidKrynski/basketready.git)
 cd basketready
 docker compose up -d
 ```
 
-Docker Engine/Desktop with Compose v2 or later is required. Images are downloaded
-on first use. Then wait for application readiness:
+**From the ZIP instead:** extract it and run `docker compose up -d` inside
+`basketready-main` (the folder containing `docker-compose.yml`). On Linux with a
+restrictive umask, extract the public archive in a fresh directory using
+`(umask 022 && unzip basketready-main.zip)`. The container reads the checkout
+with its own user ID. This setting applies only to the extraction or clone.
+
+Use Docker Engine/Desktop with Compose v2 or later, Bash and Python 3 on the
+host. Use a dedicated demo instance. Setup loads fixtures, adjusts local demo
+accounts and takes over the SC refresh schedule. No API key, Node or frontend
+build is needed. Images download on first use. Wait for readiness:
 
 ```bash
 bash scripts/wait-ready.sh
@@ -29,12 +46,12 @@ issues, the packing screen and a native BI dashboard. No separate import or buil
 The plan date is Monday, December 14, with source data as of Friday, December 11.
 The screen labels both dates; neither comes from the workstation clock.
 
-On three fresh Linux amd64 demo stacks with the images available locally,
-readiness took 144 to 154 seconds after Compose started the containers.
+With images cached on Linux amd64, allow about three minutes. The public
+ZIP reached readiness in 155 seconds on a fresh instance with custom ports.
 Allow additional time for image downloads and slower hosts.
 The readiness check waits for `BASKETREADY_SETUP_OK=1`, HTTP responses and the
 humidity workflows, rather than only an open IRIS port. A transient shared-cube lock
-is retried up to four times, five seconds apart.
+is retried up to five times, one second apart.
 The default timeout is 300 seconds; use `BR_READY_TIMEOUT=600` on slower hosts.
 
 The repository mount is read-only. The database lives in the SCO container;
@@ -87,6 +104,31 @@ More live views: [phone](web/screenshots/phone-plan.png),
 [outlook](web/screenshots/desktop-outlook.png) and
 [native dashboard](docs/img/warehouse.png).
 
+## Verify the scanner and the inspection
+
+On a fresh demo, run these read-only calls from the host. Curl prompts for
+the local demo password. Use the port printed by the readiness script.
+
+```bash
+base=http://127.0.0.1:${BR_WEB_PORT:-52773}/api/basketready/v1
+curl -sS -u SuperUser "$base/lots/next?item=PART004"
+curl -sS -u SuperUser "$base/lots/next?item=PART002" -w '\nHTTP %{http_code}\n'
+```
+
+| Check | Expected result on the supplied replay |
+| --- | --- |
+| PART004 before inspection | 60 available, expires Jan 24. The Jan 4 lot has exactly 21 days left and the Jan 14 lot is on humidity hold. |
+| PART002 before inspection | HTTP 404 with `lot: null` and a list of skipped lots. Never substitute the earliest rejected lot. |
+| PART004 after **Decide A** on Dec 14 | Reservations consume the newly eligible Jan 14 lot and the Jan 24 lot. The next pick has 3 available, expiring Jan 27. |
+| Retry a confirmed action | The same option and plan version return the stored receipt. A stale plan cannot apply a different decision. |
+
+For a browser check, open the [local API explorer](http://127.0.0.1:52773/api/docs/?app=%2Fapi%2Fbasketready).
+Choose **Authorize**, enter the demo credentials, expand **GET /v1/lots/next**,
+click **Try it out**, set `item` to `PART004` and click **Execute**.
+[Inventory tests](https://github.com/DawidKrynski/basketready/blob/main/tests/test_lot_api.py)
+and [native decision checks](https://github.com/DawidKrynski/basketready/blob/main/tests/smoke_engine.py)
+cover the exclusion and retry rules.
+
 ## How it fits together
 
 ```mermaid
@@ -116,6 +158,21 @@ requires **more than 21 days** remaining, so day 21 is excluded. Booked sales
 line value is not recognized revenue. SCO rounds percentage KPIs up to whole
 numbers; the dashboard displays exact calculated percentages to two decimals.
 
+### What changes when Sam approves an action?
+
+1. The [planning service](https://github.com/DawidKrynski/basketready/blob/main/src/python/basketready/packservice.py)
+   reads the stock, reservations, holds, recipes, demand and receipts into a
+   versioned plan. Matching store orders consume forecast before the planner adds the remainder.
+2. SCO presents alternatives as a native Issue. The decision carries the issue
+   UID, option and plan version. The workflow rechecks the inputs before
+   committing its effects and receipt. Later refreshes preserve the decision.
+3. [Physical picks](https://github.com/DawidKrynski/basketready/blob/main/docs/api-contract.md#other-routes)
+   exclude future receipts and forecast. The separate policy comparison starts
+   from the same frozen baseline on both sides, even after a decision.
+4. [Smoke checks](https://github.com/DawidKrynski/basketready/blob/main/tests/smoke.py)
+   compare SCO outputs to SQL, execute all six pivots and verify setup can run
+   again. Use a disposable instance for these checks because they write decisions.
+
 ## Install with IPM (path B)
 
 Use SCO CE 2026.1-1.7.3, namespace `SC`, with a running web gateway. Plain IRIS
@@ -125,12 +182,18 @@ without an existing Compose stack:
 ```bash
 export BR_INSTALL_MODE=ipm
 docker compose up -d
+docker compose logs -f sco
+```
+
+When the log says **BasketReady bootstrap deferred**, press Ctrl-C to stop
+following logs. Leave the containers running.
+
+```bash
 bash scripts/install-ipm.sh
 docker compose exec sco iris session IRIS -U SC
 ```
 
-Wait until `docker compose logs sco` says bootstrap is deferred before installing
-IPM. The script downloads the official **IPM 0.10.10** installer over HTTPS and
+The script downloads the official **IPM 0.10.10** installer over HTTPS and
 loads it in `%SYS`, then maps it into `SC`. In the SC terminal enter:
 
 ```objectscript
@@ -188,12 +251,12 @@ bash scripts/lint.sh
 BR_BASE_URL=http://127.0.0.1:52773 bash tests/smoke.sh
 ```
 
-Host CI runs tests, ShellCheck and Markdown lint, without an IRIS image. Smoke
+The host checks include tests, ShellCheck and Markdown lint without an IRIS image. Smoke
 checks compare KPIs to independent SQL, execute all six pivots, repeat setup
 and apply the pending recommendations. Use a disposable demo for these writes. Set
 `BR_VERIFY_LIVE=1` for a strict network fetch that forbids replay fallback.
 [Online demo recipe](https://github.com/DawidKrynski/basketready/blob/main/docs/online-demo.md) covers Caddy authentication and resets;
-no public demo has been deployed by this change.
+the public replay runs entirely in the browser. The SCO instance stays local.
 
 The [offline resilience checks](https://github.com/DawidKrynski/basketready/blob/main/docs/engine.md#resilience-and-performance-checks)
 include a unit-at-a-time reference allocator, stock conservation, deterministic
@@ -212,8 +275,8 @@ The rows marked + link to the implementation and a way to check it.
 | Embedded Python | The [SCO REST service](https://github.com/DawidKrynski/basketready/blob/main/src/cls/BasketReady/API/REST.cls) runs [packing calculations](https://github.com/DawidKrynski/basketready/blob/main/src/python/basketready/packplan.py) inside IRIS. Compare the plan before and after the [inspection](https://github.com/DawidKrynski/basketready/blob/main/docs/judges-script.md). | + |
 | Docker Container Usage | [Compose](https://github.com/DawidKrynski/basketready/blob/main/docker-compose.yml) starts SCO and the gateway. Follow the [setup](https://github.com/DawidKrynski/basketready/blob/main/README.md#run-with-docker-path-a) and [one-minute walkthrough](https://github.com/DawidKrynski/basketready/blob/main/README.md#the-60-second-judge-path) to release inspected lots and print a pick list. | + |
 | IPM Package Deployment | Local [package installation](https://github.com/DawidKrynski/basketready/blob/main/docs/ipm.md) only. | |
-| Online Demo | | |
-| Implement an InterSystems Community Idea | [DPI-I-767](https://ideas.intersystems.com/ideas/DPI-I-767). The [interactive explorer](https://github.com/DawidKrynski/basketready/blob/main/docs/api-docs.md) generates OpenAPI from compiled routes. Sam's team can test which lot a scanner should pick using `GET /v1/lots/next` without maintaining a separate API specification. | + |
+| Online Demo | [Browser replay](https://dawidkrynski.github.io/basketready/) of two recorded states. No hosted SCO bonus claimed. | |
+| Implement an InterSystems Community Idea | [DPI-I-767](https://ideas.intersystems.com/ideas/DPI-I-767). The [explorer](https://github.com/DawidKrynski/basketready/blob/main/docs/api-docs.md) generates OpenAPI from compiled routes. [Test a scanner lookup](https://github.com/DawidKrynski/basketready/blob/main/README.md#verify-the-scanner-and-the-inspection) for PART004 or [check the browser test](https://github.com/DawidKrynski/basketready/blob/main/tests/restdocs-browser.cjs). | + |
 | Find a Bug in Supply Chain Orchestrator | | |
 | Complete the Survey | | |
 | First Article on Developer Community | | |
@@ -222,6 +285,11 @@ The rows marked + link to the implementation and a way to check it.
 
 ## Troubleshooting
 
+- **Permission denied on iris-init.sh:** Linux directories must be searchable
+  and public source files readable by the SCO container. Retry the extraction
+  above in a new directory. Keep private files and configuration outside the
+  checkout. Compose invokes Bash explicitly so a ZIP tool can drop the script
+  executable bit without breaking startup.
 - **401 after a fresh start:** first wait for setup. The initializer clears the
   forced `ChangePassword` flag for the image's demo users `SuperUser` and `_SYSTEM`.
   It does not change passwords. If credentials were customized, set matching

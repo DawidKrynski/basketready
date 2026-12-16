@@ -27,10 +27,23 @@ ClassMethod ReportHttpStatusCode(pHttpStatus, pSC As %Status = 1) As %Status
     write body.%ToJSON()
     quit 1
 }
+/// Find the first eligible lot in expiry order.
+/// A 404 with a null lot means no stock qualifies. Inspect skipped for the reasons.
+/// @tag Inventory
+/// @query item! string Component ID, e.g. PART004 for gingerbread cookies
+/// @query asOf date Business date, defaults to the current plan date
+/// @query minDays integer Exclude lots with this many days left or fewer (default 21, range 0 to 3650)
+/// @query location string Warehouse ID, e.g. LOC-WARE-001
 ClassMethod NextLot() As %Status
 {
     quit ..Lots(1)
 }
+/// List lots, available quantities and reasons for exclusions.
+/// @tag Inventory
+/// @query item! string Component ID, e.g. PART004 for gingerbread cookies
+/// @query asOf date Business date, defaults to the current plan date
+/// @query minDays integer Exclude lots with this many days left or fewer (default 21, range 0 to 3650)
+/// @query location string Warehouse ID, e.g. LOC-WARE-001
 ClassMethod Lots(nextOnly As %Boolean = 0) As %Status
 {
     if '$get(^BasketReady("ready")) {
@@ -68,6 +81,9 @@ ClassMethod LotJSON(item As %String, asOf As %String, minDays As %String, locati
     from basketready.packpresentation import display
     return json.dumps({"status": status, "body": display(body)})
 }
+/// Read six warehouse KPIs, humidity exposure and weather source.
+/// @tag Warehouse
+/// @query asOf date Must match the plan date of the current cubes
 ClassMethod Summary() As %Status
 {
     if '$get(^BasketReady("ready")) {
@@ -110,12 +126,47 @@ ClassMethod SummaryJSON(asOf As %String) As %String [ Language = python ]
     provenance = {key: weather.get(key) for key in ("source", "observedAt", "stale")}
     return json.dumps(dict(status=200, body={"weather": provenance, "asOf": today(), "planDate": today(), "snapshotDate": str(iris.cls("BasketReady.Clock").SnapshotISO()), "kpis": values, "humidityExposure": impact("LOC-WARE-001")}))
 }
+/// Browse outstanding decisions ranked by estimated net value.
+/// @tag Decisions
+/// @query asOf date Business date, defaults to the current plan date
+/// @query horizonDays integer Planning horizon in days (0 to 31, default 7)
+/// @query type string Filter by shortage, waste, buying or humidity
+/// @query offset integer Number of matching decisions to skip (default 0)
+/// @query limit integer Page size (1 to 100, default 10)
 ClassMethod Decisions() As %Status { quit ..Pack("decisions") }
+/// Calculate packing capacity, demand and the ten highest ranked decisions.
+/// @tag Packing
+/// @query asOf date Business date, defaults to the current plan date
+/// @query horizonDays integer Planning horizon in days (0 to 31, default 7)
 ClassMethod PackPlan() As %Status { quit ..Pack("plan") }
+/// Inspect one decision by issue UID, including the available options.
+/// @tag Decisions
+/// @query asOf date Business date, defaults to the current plan date
+/// @query horizonDays integer Planning horizon in days (0 to 31, default 7)
 ClassMethod Blocker(uid As %String) As %Status { quit ..Pack("blocker",uid) }
+/// Commit an SCO workflow decision. This changes warehouse data.
+/// Send a JSON body with option and planVersion from the same plan. See the API contract before submitting.
+/// @tag Decisions
+/// @query asOf date Business date, defaults to the current plan date
+/// @query horizonDays integer Planning horizon in days (0 to 31, default 7)
 ClassMethod Decide(uid As %String) As %Status { quit ..Pack("decide",uid) }
+/// Trace an issue to affected products and orders.
+/// @tag Decisions
+/// @query issueUid string Decision UID from the plan (takes precedence)
+/// @query componentId string Component ID, required when issueUid is absent
+/// @query asOf date Business date, defaults to the current plan date
+/// @query horizonDays integer Planning horizon in days (0 to 31, default 7)
 ClassMethod Graph() As %Status { quit ..Pack("graph",$get(%request.Data("issueUid",1))) }
+/// List physical picks for real orders by zone and component.
+/// @tag Packing
+/// @query asOf date Business date, defaults to the current plan date
+/// @query horizonDays integer Planning horizon in days (0 to 31, default 7)
 ClassMethod PickList() As %Status { quit ..Pack("picks") }
+/// Compare packing policies against the frozen baseline.
+/// @tag Packing
+/// @query from date First business date, defaults to the plan date
+/// @query to date Last business date, through 2027-01-31
+/// @query policy string Choose none (default) or recommended
 ClassMethod Simulate() As %Status { quit ..Pack("simulate") }
 ClassMethod Pack(endpoint As %String, uid As %String = "") As %Status
 {

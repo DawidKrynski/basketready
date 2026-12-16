@@ -35,8 +35,8 @@ additions do not require copying dispatch logic.
 The installer copies `Resource` and `MatchRoles` from `/api/basketready` to the
 protected page and session API. Install platform security before `WebUI.Install`,
 or rerun this installer after changing that policy. The public redirect contains
-no protected content. Verification with the upcoming `sam` account still belongs
-to the integrated platform stack; that account does not exist in this checkout.
+no protected content. Setup creates the local `sam` operator described in the
+[demo access notes](../docs/business-rules.md#demo-access-and-readiness).
 
 Why a CSP page: unauthenticated `ServeFiles=3` requests to `index.html` return
 404 for `%CSP.StreamServer.cls` on this image, including under `/csp/...`.

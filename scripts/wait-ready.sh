@@ -13,6 +13,9 @@ while (( SECONDS - started < timeout )); do
     fi
     state=$(docker inspect --format '{{.State.Status}}' "$container")
     if [[ "$state" == exited || "$state" == dead ]]; then
+        if docker compose logs --no-color sco | grep -i 'iris-init.sh.*permission denied' >/dev/null; then
+            echo 'SCO cannot read the checkout. See README > Troubleshooting for ZIP and Linux permissions.' >&2
+        fi
         echo 'SCO stopped before becoming ready. Inspect docker compose logs sco webgateway.' >&2
         exit 1
     fi
@@ -28,7 +31,7 @@ while (( SECONDS - started < timeout )); do
     if [[ "$health" == healthy && ( "$logs" == *BASKETREADY_SETUP_OK=1* || "$mode" == ipm ) ]]; then
         base=${BR_BASE_URL:-http://127.0.0.1:${BR_WEB_PORT:-52773}}
         BR_BASE_URL="$base" python3 scripts/check-ready.py
-        printf 'Ready after %ss of waiting.\nDashboard: %s/csp/basketready/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=BasketReady/Warehouse.dashboard\nSummary: %s/api/basketready/v1/summary\n' "$((SECONDS - started))" "$base" "$base"
+        printf 'Ready after %ss of waiting.\nPlan: %s/basketready/index.html\nAPI explorer: %s/api/docs/?app=%%2Fapi%%2Fbasketready\nDashboard: %s/csp/basketready/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=BasketReady/Warehouse.dashboard\nSummary: %s/api/basketready/v1/summary\n' "$((SECONDS - started))" "$base" "$base" "$base" "$base"
         exit 0
     fi
     sleep 2

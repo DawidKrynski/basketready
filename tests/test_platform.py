@@ -53,3 +53,15 @@ def test_kpi_reader_does_not_call_native_api_before_readiness(monkeypatch):
     monkeypatch.setattr(install, '_request', lambda *args: pytest.fail('Read an unready cube'))
     with pytest.raises(RuntimeError, match="not ready"):
         install.api('/api/SC/scbi/v1/kpi/values/BR_CurrentHumidity')
+
+
+def test_ipm_packages_all_packing_screen_files():
+    from xml.etree import ElementTree
+
+    root = Path(__file__).resolve().parents[1]
+    copies = {node.attrib["Name"]: node.attrib["Target"]
+              for node in ElementTree.parse(root / "module.xml").iter("FileCopy")}
+    for file in ("web/entry/index.html", "web/iris/Home.cls", "web/iris/Session.cls", "web/static/index.html"):
+        folder = file.rsplit("/", 1)[0] + "/"
+        assert copies[folder] == "${mgrdir}basketready/" + folder
+        assert (root / file).is_file()

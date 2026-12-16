@@ -13,7 +13,7 @@ services:
       BR_SCO_PASSWORD: ${BR_SCO_PASSWORD:-SYS}
       BR_SCO_BASE: ${BR_SCO_BASE:-http://webgateway:80}
       BR_INSTALL_MODE: ${BR_INSTALL_MODE:-docker}
-    command: ["--after", "/home/irisowner/basketready/scripts/iris-init.sh"]
+    command: ["--after", "bash /home/irisowner/basketready/scripts/iris-init.sh"]
     healthcheck:
       test: ["CMD", "python3", "/home/irisowner/basketready/scripts/check-ready.py"]
       interval: 10s

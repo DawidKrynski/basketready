@@ -39,7 +39,7 @@ checks the same application state as Docker mode, including native workflows.
 ## Existing SCO container
 
 Mount this checkout read-only at `/home/irisowner/basketready`, or copy it into
-the container. The installer needs `src/`, `data/` and `module.xml`. Keep the
+the container. The installer needs `module.xml`, `src/`, `data/`, `web/entry/`, `web/iris/` and `web/static/`. Keep the
 Compose service name `sco` to use the helper script; otherwise download the
 [official IPM installer](https://pm.community.intersystems.com/packages/zpm/0.10.10/installer),
 copy it to a readable path and load it in a `%SYS` terminal:
@@ -69,7 +69,8 @@ and [manifest reference](https://github.com/intersystems/ipm/wiki/03.-IPM-Manife
 ## Lifecycle and limitations
 
 [The manifest](../module.xml) initially compiles only
-`BasketReady.Install.IPM`. It copies `src/`, `data/` and the prebuilt `web/static/` bundle into
+`BasketReady.Install.IPM`. It copies `src/`, `data/`, the `web/entry/` redirect,
+`web/iris/` page and session classes and the prebuilt `web/static/` bundle into
 `${mgrdir}basketready/`, then calls the installer **after Activate**. The installer
 loads and invokes `BasketReady.Setup.Run`, which creates SCO weather objects
 before compiling their dependent DTL, cubes and application classes. Packaging
@@ -96,33 +97,16 @@ No package was published as part of this work.
 
 ## Runtime verification
 
-The platform acceptance results below supersede the earlier installer snapshot.
-Verified on 2026-11-29, Linux amd64 with images already available locally:
+On a fresh Linux amd64 SCO CE 2026.1-1.7.3 container the IPM 0.10.10
+load printed `BASKETREADY_SETUP_OK=1` and `Activate SUCCESS`. The running
+application directory was `/usr/irissys/mgr/basketready`. The login form,
+eight basket cards, lot lookup, pick list and logout worked on a non-default
+port. The stock Docker image needs no registry installation of BasketReady.
 
-| Measurement | Seconds |
-| --- | ---: |
-| Docker `up -d` through full application readiness | 42.15 |
-| Official IPM 0.10.10 installer and namespace mapping | 17.52 |
-| IPM application `load` | 27.66 |
-| IPM `load` through full application readiness | 32.53 |
-
-Both clean paths passed the complete smoke suite, including 96 live weather
-hours, six KPI comparisons/pivots, native packing decisions as `sam`, and
-application readiness. Both passed the security/health and in-process platform
-adapter checks. A live mode with no stored observations also passed readiness. After IPM smoke, appDir remained `/usr/irissys/mgr/basketready`.
-The test setup repetition now uses the installed appDir in both smoke modules.
-
-Host suite: **108 passed**. ShellCheck and lint of the changed documents passed.
-Full repository Markdown lint still fails on existing raw tabs and HTML details
-in `docs/sco-bugs/`; those files were not changed.
-
-Each up/down cycle left `git status --porcelain` unchanged. `down -v` removed
-the gateway volume; the checkout's gateway directory contained only CSP.ini
-and CSP.conf, both owned by the invoking user. The final stack is left running.
-
-Both paths are rechecked on isolated, disposable SCO CE 2026.1-1.7.3 containers,
-with only one stack running at a time. The web UI bundle is included in IPM
-FileCopy so package runtime does not depend on the original source mount.
+Verify the redirect with the readiness script, then sign in and open the
+[packing screen](../README.md#the-60-second-judge-path). A working API alone
+cannot confirm the UI files were packaged. For custom ports, use the URL
+reported by `wait-ready.sh`. Keep the same environment for all Compose commands.
 
 Commands (set the port environment on every invocation):
 

@@ -31,8 +31,11 @@ Open the [local explorer](http://127.0.0.1:52773/api/docs/?app=%2Fapi%2Fbasketre
 and sign in with the local demo account. Expand `GET /v1/summary` and choose
 **Try it out**, then **Execute**. Look for the plan date and humidity exposure.
 To test a warehouse scanner integration, try `GET /v1/lots/next` with an item
-from the pick list. The response identifies the next eligible lot or explains
-why no lot qualifies.
+from the pick list. After **Authorize** and **Try it out**, enter `PART004`
+in the required `item` field. Leave the three optional fields empty. Before
+inspection expect 60 available units expiring 2027-01-24. Try `PART002` for a
+404 with rejection reasons on the same initial stock. The summary returns
+`asOf` and `planDate` of 2026-12-14, with `snapshotDate` of 2026-12-11.
 
 ## Reuse in another project
 
@@ -197,7 +200,7 @@ RESTDOCS_PLAYWRIGHT=/tmp/restdocs-browser/node_modules/playwright BR_BASE_URL=ht
 
 Playwright needs its Chromium binary installed (`playwright install chromium`
 if it is not already available). The browser script checks an authenticated
-BasketReady Summary call and a demo request with path/query parameters, rejects
+BasketReady Summary call, a PART004 lookup and a demo request with path/query parameters, rejects
 external requests, and writes `docs/img/api-docs.png`. Runtime tests temporarily
 add and compile a fourth demo route, verify it in the same cached process and
 through HTTP, then reload the original class in a `finally` block. They do not

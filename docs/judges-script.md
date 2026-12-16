@@ -1,6 +1,13 @@
 # Five-minute judge walkthrough
 
-Start the repository's Docker stack and run `bash scripts/wait-ready.sh` as shown
+For a quick preview, open the [browser replay](https://dawidkrynski.github.io/basketready/)
+or extract the [ZIP](https://github.com/DawidKrynski/basketready/archive/refs/heads/main.zip)
+and open `web/replay/index.html`. Switch the inspection outcome, then check
+PART004 and filter the picks by zone. The replay shows two saved states from
+the workflow below. It aggregates pick quantities by zone, component and lot,
+shortens lot IDs to eight characters and omits customer and order identifiers.
+It does not connect to a server. To reproduce the results with real SCO calls,
+start the repository's Docker stack and run `bash scripts/wait-ready.sh` as shown
 in the [README](../README.md). Open
 [Monday Pack Plan](http://127.0.0.1:52773/basketready/index.html), adjusting the port
 if configured differently. Sign in with the local demo account from the README.

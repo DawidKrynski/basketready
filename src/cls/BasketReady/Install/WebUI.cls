@@ -14,6 +14,9 @@ ClassMethod Install(appDir As %String) As %Status
     if '##class(%File).Exists(appDir_"/web/static/index.html") {
         quit $system.Status.Error(5001,"Build the web/static bundle before installing the packing UI")
     }
+    if ('##class(%File).Exists(appDir_"/web/entry/index.html"))!('##class(%File).Exists(appDir_"/web/iris/Home.cls"))!('##class(%File).Exists(appDir_"/web/iris/Session.cls")) {
+        quit $system.Status.Error(5001,"Packing UI requires web/entry/index.html and both web/iris classes")
+    }
     set sc=$system.OBJ.LoadDir(appDir_"/web/iris","ck",.errors)
     if $system.Status.IsError(sc) { quit sc }
     new $namespace

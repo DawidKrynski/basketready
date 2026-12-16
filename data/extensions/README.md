@@ -8,7 +8,8 @@ at 85-92% RH. Temperature is illustrative.
 Replay is the default demo mode and deliberately loads the full scenario,
 including future days relative to the December 11 business snapshot.
 Live mode uses warehouse coordinates from SCO and Open-Meteo hourly weather.
-If live retrieval fails, the service records the error and replays this file.
+If live retrieval fails, the service marks the live data stale and keeps the
+last live observations. It never substitutes this replay for live weather.
 
 The default 70% RH limit is a configurable operational assumption: hard candy
 and candy canes can absorb moisture and become sticky in humid storage.

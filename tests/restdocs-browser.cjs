@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 (async () => {
-  const base = process.env.BR_BASE_URL || "http://127.0.0.1:52783";
+  const base = process.env.BR_BASE_URL || "http://127.0.0.1:52773";
   const username = process.env.BR_SCO_USERNAME || "SuperUser";
   const password = process.env.BR_SCO_PASSWORD || "SYS";
   const browser = await chromium.launch({headless: true});
@@ -44,9 +44,25 @@ const path = require("node:path");
     await summary.getByRole("button", {name: "Execute", exact: true}).click();
     const result = await called;
     assert.equal(result.status(), 200);
-    assert.equal((await result.json()).asOf, "2026-12-11");
+    const dates = await result.json();
+    assert.equal(dates.snapshotDate, "2026-12-11");
+    assert.equal(dates.asOf, dates.planDate);
+    assert.equal(dates.planDate, "2026-12-14");
     assert.ok((await result.request().allHeaders()).authorization?.startsWith("Basic "));
     await summary.locator(".responses-inner .response-col_status").filter({hasText: "200"}).first().waitFor();
+
+    const lots = page.locator(".opblock").filter({has: page.locator('.opblock-summary-path[data-path="/v1/lots/next"]')});
+    await lots.locator(".opblock-summary").click();
+    await lots.getByRole("button", {name: "Try it out"}).click();
+    await lots.locator('input[placeholder="item"]').fill("PART004");
+    const lookup = page.waitForResponse(r => r.url() === base + "/api/basketready/v1/lots/next?item=PART004");
+    await lots.getByRole("button", {name: "Execute", exact: true}).click();
+    const responseLot = await lookup;
+    assert.equal(responseLot.status(), 200);
+    const stock = await responseLot.json();
+    assert.equal(stock.item, "PART004");
+    assert.ok(stock.lot.daysLeft > 21 && stock.lot.available > 0);
+    assert.ok(stock.skipped.some(row => row.reason === "expired"));
 
     await page.getByLabel("Web application").selectOption("/api/restdocs-demo");
     await page.getByRole("status").filter({hasText: "3 operations from RESTDocs.Demo.REST"}).waitFor();
@@ -68,7 +84,7 @@ const path = require("node:path");
     await page.screenshot({path: destination, fullPage: true, style: ".curl-command { display: none !important; }"});
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
-    console.log("RESTDocs browser passed: UI HTTP 200; Basic-authenticated BasketReady Summary 200; demo path/query try-it 200; no page errors; no external requests; screenshot docs/img/api-docs.png.");
+    console.log("RESTDocs browser passed: UI HTTP 200; Basic-authenticated BasketReady Summary and PART004 lookup 200; demo path/query try-it 200; no page errors; no external requests; screenshot docs/img/api-docs.png.");
   } finally {
     await browser.close();
   }

@@ -64,6 +64,12 @@ write !,"RESTDOCS_OK=",$system.Status.IsError(sc),!''')
     basket = spec("/api/basketready")
     assert basket["openapi"] == "3.0.3"
     assert {"/v1/lots/next", "/v1/lots", "/v1/summary"} <= basket["paths"].keys()
+    for route in ("/v1/lots/next", "/v1/lots"):
+        args = {p["name"]: p for p in basket["paths"][route]["get"]["parameters"]}
+        assert set(args) == {"item", "asOf", "location", "minDays"}, args
+        assert args["item"]["required"] and args["item"]["in"] == "query"
+        assert args["asOf"]["schema"]["format"] == "date"
+        assert args["minDays"]["schema"]["type"] == "integer"
     demo = spec("/api/restdocs-demo")
     assert set(demo["paths"]) == {"/ping", "/items/{id}", "/v1/echo/{value}"}
     assert demo["paths"]["/items/{id}"]["get"]["parameters"][0]["schema"]["type"] == "integer"
