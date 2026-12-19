@@ -150,8 +150,8 @@ specification-first facilities.
 | Generate from routes, signatures and annotations | Compiled UrlMap, path argument types, method comments and optional query/response tags generate OpenAPI 3.0.3. |
 | Interactive documentation and testing | Vendored Swagger UI, application picker, Basic authorization and direct same-origin try-it calls. |
 | Stay synchronized with the implementation | Compile timestamp checks include nested dispatches, inherited members and external method owners. |
-| Support legacy applications | Existing unannotated BasketReady routes are listed without changing their source or requiring a separate spec. |
-| Reduce per-project manual setup | A reusable installer and one optional integration class; no per-route maintenance. |
+| Support legacy applications | The [optional demo](#reuse-in-another-project) exposes `GET /v1/echo/{value}` from a [nested dispatch class](../src/cls/RESTDocs/Demo/Nested.cls) without structured documentation tags. The explorer reads the path parameter from the route and method signature. |
+| Reduce per-project manual setup | One installer enables discovery across the namespace. BasketReady adds query tags so Sam can enter a component ID and check eligible stock directly in the explorer. |
 
 This package supplies a central `/api/docs` endpoint after one installation.
 It does not patch IRIS to inject `/docs` into every application's dispatch map
